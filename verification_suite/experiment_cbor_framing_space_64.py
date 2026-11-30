@@ -365,7 +365,7 @@ def main() -> None:
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
     report = {
         "experiment": "64-Variant CBOR Framing-Space Equivalence & Determinism Study (draft-templeman-scitt-framing-space-01)",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "axes_count": 6,
         "total_variants": 64,
         "axes": [{"bit": idx, "name": name, "description": desc} for idx, (name, desc) in enumerate(AXES)],

@@ -1,0 +1,144 @@
+{
+  "schema": "scitt-time-anchor-blind-commitments/v1",
+  "version": "3.0.0",
+  "domain_tag": "scitt-time-anchor-blind-v1",
+  "inputs_file": "spec_vectors/blind_vectors_inputs.jsonl",
+  "inputs_sha256": "09500231f9120f73dcf657d9fe7bb6ba831878cf41675f6c2949fb7ac9814d12",
+  "vector_count": 24,
+  "verdict_fields": [
+    "id",
+    "mode",
+    "outcome",
+    "step",
+    "block_height_h",
+    "confirmations",
+    "mismatched_branches",
+    "mtp_bip113",
+    "fmtp_5"
+  ],
+  "canonical_json_spec": "UTF-8 JSON via sort_keys=True, separators=(',', ':'), ensure_ascii=False; projects {'error': row['error']} when 'error' is present and 'outcome' is absent, otherwise projects VERDICT_FIELDS in sorted key order.",
+  "commitment_formula": "SHA-256(domain_tag || '\\n' || id || '\\n' || salt_hex || '\\n' || canonical_verdict_json)",
+  "epistemic_boundary": "Inputs are strictly separated from expected verdicts with opaque neutral IDs (BLIND-01..BLIND-24). Salts are published here to allow immediate offline self-verification without plaintext expected answers in the input file. For true pre-reveal cryptographic hiding during third-party interop challenges, run `python3 verification_suite/verify_blind_pack.py --generate-private-challenge <dir>` (which mints fresh CSPRNG-nonce unseen vectors or accepts `--inputs <unseen.jsonl>`) and withhold `salts_private.json` until independent runners submit their outputs, then verify with `--verify-private-challenge <dir> --outputs <submitted.jsonl>`.",
+  "commitments": [
+    {
+      "id": "BLIND-01",
+      "salt_hex": "2d0588055a74cf964cfd51376edf7d7c",
+      "commitment_sha256": "92fbe78b03d504a3366766dd17a6eb7af164ac0ccd07393bc070321902b1e8c4"
+    },
+    {
+      "id": "BLIND-02",
+      "salt_hex": "f82866adbb9e17f359ae72988935f1d4",
+      "commitment_sha256": "2057e9bdcd90555f368722c737aa285a5c971964baf666c7d96b30cfb0820c6f"
+    },
+    {
+      "id": "BLIND-03",
+      "salt_hex": "cd1c6b4d27a8f7aac8ac024a27c9dc8c",
+      "commitment_sha256": "44593d833f13947dc2b93882a53e6b30a108b0de339878b1a9a6269148043427"
+    },
+    {
+      "id": "BLIND-04",
+      "salt_hex": "178508cf33a0dc4efb48fd649b299e3c",
+      "commitment_sha256": "447bc5fee579bb12e5f788d3e3519da98726bf8d96e4982dc9ea1495d27c7f19"
+    },
+    {
+      "id": "BLIND-05",
+      "salt_hex": "ab42f7f6aca808deb0c25ccdfd0c34d8",
+      "commitment_sha256": "1cf709c4498e3bc72f09b90cbac4ad231a1cdc7b2af602d375ebf767f45ca0f6"
+    },
+    {
+      "id": "BLIND-06",
+      "salt_hex": "9e4527c15af344c21babaf2d8929b1a5",
+      "commitment_sha256": "4d490dee1c74e3d68cfb1458b0c02f4ebc3ebaba687b070207693deb7d734005"
+    },
+    {
+      "id": "BLIND-07",
+      "salt_hex": "b3a0d1ec10d9dae89ab6435262584e28",
+      "commitment_sha256": "b3a294b79e090134e42b4f5e54c0240a6e361e15eadcf1a9d53e1aaab707d0b0"
+    },
+    {
+      "id": "BLIND-08",
+      "salt_hex": "e20e6e7d9110b158de702d6f1f6a2268",
+      "commitment_sha256": "09064877eb105267f870b9098fc1f4ee8e689945bcf8803ed53184fbf1a5c56f"
+    },
+    {
+      "id": "BLIND-09",
+      "salt_hex": "5696e4e0350587c96a98452248eeb720",
+      "commitment_sha256": "5efc2c22382a3444def6051164ca14c238bc52c86b90f44e8d18c6a867429305"
+    },
+    {
+      "id": "BLIND-10",
+      "salt_hex": "3b157ad318cce6aa6f089c595876373f",
+      "commitment_sha256": "2f256b47fd2a5b13502fcad6abb15d0ca89e6b2c0e9dbf7f32405758a18dd5b5"
+    },
+    {
+      "id": "BLIND-11",
+      "salt_hex": "ea5625b6878ee99585bcd5e08da538df",
+      "commitment_sha256": "4b427d46ed6512405d2c68d8a140056ecf1873f4879e7b2de9689e762a924010"
+    },
+    {
+      "id": "BLIND-12",
+      "salt_hex": "e86945e574c8b2d179c58d923bb6ab65",
+      "commitment_sha256": "dec1da237dc7484b9e246c7448cddc0dfbbc3ef25525b6da716ee0c6de514de1"
+    },
+    {
+      "id": "BLIND-13",
+      "salt_hex": "3b943987f4c6bd8595051b7ee872bcf5",
+      "commitment_sha256": "d4034063fbb2d02a90fdaa18fa0d75c076d2dba44ea14cf8f00bcdd6bd4d911c"
+    },
+    {
+      "id": "BLIND-14",
+      "salt_hex": "8eb42208ea403ad55e7f6e7cededce8f",
+      "commitment_sha256": "35e1cf6fc34104588037ea7be20abeac6bd8c68a7469ce85dcaa2e72f7568921"
+    },
+    {
+      "id": "BLIND-15",
+      "salt_hex": "1b066cbdbdfe6e32a3babbbd75fef39f",
+      "commitment_sha256": "ec1835f75a986cb46da6d00f6f6a68b02d88ab979292781225d8f0a54de855de"
+    },
+    {
+      "id": "BLIND-16",
+      "salt_hex": "c9c64f03521e957f04c94e63a05177ca",
+      "commitment_sha256": "b346f2a2aa77e2fd83a5661ee1dbea2fffbee3da73781ee72c05d2bef90b9316"
+    },
+    {
+      "id": "BLIND-17",
+      "salt_hex": "51697d65358b82df126ccefa439fe7e6",
+      "commitment_sha256": "73bd518dc57777606b07ee3d1bed4f1027b45520161dda2016c7d2c43a1a3af0"
+    },
+    {
+      "id": "BLIND-18",
+      "salt_hex": "8a7dade162f89412e3581cfc8ddc129b",
+      "commitment_sha256": "4bdfb138e0e0e7ac251cc821bf0502cdc1de9f1393cb57dabc5ca218d7682c67"
+    },
+    {
+      "id": "BLIND-19",
+      "salt_hex": "e602ecac2e18a15c1c73e19651cf9382",
+      "commitment_sha256": "a81409a90cdabb8e0f59912c00e3b6da2d2f8781821b0ac85e0c5576464c00eb"
+    },
+    {
+      "id": "BLIND-20",
+      "salt_hex": "2ecd5a809e28a20e07f904840de15c85",
+      "commitment_sha256": "5ffc0baf96e6f6c5ac1ba55f946921daf25d247e19721326ac1df48b6edd3c05"
+    },
+    {
+      "id": "BLIND-21",
+      "salt_hex": "eafcb9abeedf0936e1893858cfed8b4c",
+      "commitment_sha256": "3840143b993d6b350eeae51e75e727c075e4aee0fa8640b904c81f9407a6252b"
+    },
+    {
+      "id": "BLIND-22",
+      "salt_hex": "1c8ccbdf3364cc263b7a93bb55d6f60f",
+      "commitment_sha256": "33cb772c3a3bdc1a077ce9ccc2583c3f0056582862926a85e69346ca24fde7ad"
+    },
+    {
+      "id": "BLIND-23",
+      "salt_hex": "7d75e6e22b08a417c31d8587dc5832ed",
+      "commitment_sha256": "0b3686654592e8d046b3a2e48ec1c4b002ff141bfa93eaf57278a1faee07d461"
+    },
+    {
+      "id": "BLIND-24",
+      "salt_hex": "f17605922c80106e05fa373ff8737640",
+      "commitment_sha256": "dc5853f7d88035092b80aedcf7bc924029392ce46abfd558ffe7e4ff2a8b448e"
+    }
+  ]
+}

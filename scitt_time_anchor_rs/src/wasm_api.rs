@@ -15,6 +15,8 @@ use crate::ots::{
 use crate::sha256::hex_lower;
 
 pub const MAX_WASM_IO_BYTES: usize = 4_194_304;
+pub const MAX_WASM_JSONL_LINES: usize = 4_096;
+pub const MAX_WASM_OUTPUT_BYTES: usize = 16_777_216;
 pub const MAX_DISSECT_SPANS: usize = 2_048;
 pub const MAX_DISSECT_BRANCHES: usize = 256;
 
@@ -32,14 +34,22 @@ fn write_output_str(s: String) -> usize {
 }
 
 pub extern "C" fn wasm_prepare_input(len: usize) -> usize {
-    if len > MAX_WASM_IO_BYTES {
-        return 0;
+    {
+        let mut out = match OUTPUT_BUF.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        out.clear();
     }
     let mut buf = match INPUT_BUF.lock() {
         Ok(g) => g,
         Err(p) => p.into_inner(),
     };
     buf.clear();
+    if len > MAX_WASM_IO_BYTES {
+        buf.shrink_to_fit();
+        return 0;
+    }
     buf.resize(len, 0u8);
     buf.as_mut_ptr() as usize
 }
@@ -61,35 +71,58 @@ pub extern "C" fn wasm_output_len() -> usize {
 }
 
 pub extern "C" fn wasm_evaluate_jsonl(default_mode_id: u32) -> usize {
-    let default_mode = if default_mode_id == 1 {
-        VerifierMode::Strict
-    } else {
-        VerifierMode::Draft08
+    let default_mode = match default_mode_id {
+        0 => VerifierMode::Draft08,
+        1 => VerifierMode::Strict,
+        _ => return write_output_str("{\"error\": \"invalid_mode\"}".to_string()),
     };
 
-    let input_text = {
+    let input_bytes = {
         let buf = match INPUT_BUF.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(),
         };
-        core::str::from_utf8(&buf).ok().map(|s| s.to_string())
+        buf.clone()
     };
 
-    let text = match input_text {
-        Some(t) => t,
-        None => return write_output_str("{\"error\": \"invalid_utf8\"}".to_string()),
-    };
+    let mut out_str = String::new();
+    let mut record_count: usize = 0;
 
-    let mut lines_out: Vec<String> = Vec::new();
-    for line in text.lines() {
-        let trimmed = line.trim_matches(|c| matches!(c, ' ' | '\t' | '\r' | '\n'));
-        if trimmed.is_empty() {
+    for raw_line in input_bytes.split(|&b| b == b'\n') {
+        let raw_line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+        if raw_line.is_empty() {
             continue;
         }
-        lines_out.push(evaluate_line(trimmed, default_mode));
+        let res = match core::str::from_utf8(raw_line) {
+            Ok(line_str) => {
+                let trimmed = line_str.trim_matches(|c| matches!(c, ' ' | '\t' | '\r' | '\n'));
+                if trimmed.is_empty() {
+                    continue;
+                }
+                evaluate_line(trimmed, default_mode)
+            }
+            Err(_) => "{\"error\": \"bad_json\"}".to_string(),
+        };
+        record_count += 1;
+        if record_count > MAX_WASM_JSONL_LINES {
+            return write_output_str("{\"error\": \"output_limit_exceeded\"}".to_string());
+        }
+        let sep_len = usize::from(!out_str.is_empty());
+        if out_str
+            .len()
+            .saturating_add(sep_len)
+            .saturating_add(res.len())
+            > MAX_WASM_OUTPUT_BYTES
+        {
+            return write_output_str("{\"error\": \"output_limit_exceeded\"}".to_string());
+        }
+        if !out_str.is_empty() {
+            out_str.push('\n');
+        }
+        out_str.push_str(&res);
     }
 
-    write_output_str(lines_out.join("\n"))
+    write_output_str(out_str)
 }
 
 enum DissectFrame {
@@ -454,12 +487,27 @@ impl Dissector {
                             };
 
                             let pl_ok = if att_tag == BITCOIN_ATTESTATION_TAG {
-                                let (py_h, h_end) =
-                                    self.record_varuint(buf, p_start, "bitcoin_block_height")?;
-                                let js_h = decode_varuint_js_toint32(buf, p_start)
+                                let payload_slice = &buf[..p_end];
+                                let (py_h, h_end) = match self.record_varuint(
+                                    payload_slice,
+                                    p_start,
+                                    "bitcoin_block_height",
+                                ) {
+                                    Some(v) => v,
+                                    None => {
+                                        self.parse_error = Some((
+                                            p_start,
+                                            "Truncated Bitcoin block height inside attestation payload"
+                                                .to_string(),
+                                        ));
+                                        return None;
+                                    }
+                                };
+                                let js_h = decode_varuint_js_toint32(payload_slice, p_start)
                                     .map(|(v, _)| v)
                                     .unwrap_or(0);
-                                let canon_h = read_varuint(buf, p_start, true).map(|(v, _)| v);
+                                let canon_h =
+                                    read_varuint(payload_slice, p_start, true).map(|(v, _)| v);
                                 let detail = match canon_h {
                                     Some(ch) if h_end == p_end => format!(
                                         "Canonical LEB128 height H = {} (JS = {}, Python = {})",
@@ -755,6 +803,12 @@ pub extern "C" fn wasm_dissect_ots() -> usize {
                     "Non-canonical or unsupported OTS version encoding"
                 },
             );
+            if !(ver == 1 && ver_canon) {
+                d.parse_error = Some((
+                    OTS_MAGIC.len(),
+                    "Non-canonical or unsupported OTS version encoding".to_string(),
+                ));
+            }
             if v_end >= raw.len() {
                 d.parse_error = Some((v_end, "Missing file_hash_op byte".to_string()));
             } else {
@@ -851,4 +905,91 @@ pub extern "C" fn wasm_dissect_ots() -> usize {
         d.growth_json.join(", ")
     );
     write_output_str(json)
+}
+
+#[cfg(test)]
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run_wasm_jsonl_bytes(input: &[u8], mode_id: u32) -> String {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        {
+            let mut buf = INPUT_BUF.lock().unwrap_or_else(|p| p.into_inner());
+            buf.clear();
+            buf.extend_from_slice(input);
+        }
+        let n = wasm_evaluate_jsonl(mode_id);
+        let out = OUTPUT_BUF.lock().unwrap_or_else(|p| p.into_inner());
+        assert_eq!(out.len(), n);
+        String::from_utf8(out.clone()).unwrap()
+    }
+
+    #[test]
+    fn wasm_jsonl_rejects_memory_amplification_batch() {
+        let mut payload = Vec::with_capacity((MAX_WASM_JSONL_LINES + 5) * 3);
+        for _ in 0..(MAX_WASM_JSONL_LINES + 5) {
+            payload.extend_from_slice(b"{}\n");
+        }
+        let out = run_wasm_jsonl_bytes(&payload, 1);
+        assert_eq!(out, "{\"error\": \"output_limit_exceeded\"}");
+    }
+
+    #[test]
+    fn wasm_jsonl_invalid_utf8_matches_cli_per_line_parity() {
+        let payload = b"{\"id\":\"a\"}\n\xff\xfe\n{\"id\":\"b\"}\n";
+        let out = run_wasm_jsonl_bytes(payload, 1);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 3, "expected 3 lines, got: {out}");
+        assert!(lines[0].contains("\"id\": \"a\""));
+        assert_eq!(lines[1], "{\"error\": \"bad_json\"}");
+        assert!(lines[2].contains("\"id\": \"b\""));
+    }
+
+    #[test]
+    fn wasm_prepare_input_oversize_clears_stale_input() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        {
+            let mut buf = INPUT_BUF.lock().unwrap_or_else(|p| p.into_inner());
+            buf.clear();
+            buf.extend_from_slice(b"{\"id\":\"stale\"}\n");
+        }
+        assert_eq!(wasm_prepare_input(MAX_WASM_IO_BYTES + 1), 0);
+        let n = wasm_evaluate_jsonl(1);
+        assert_eq!(n, 0, "oversize wasm_prepare_input must not leave stale input");
+    }
+
+    #[test]
+    fn wasm_dissect_bounds_btc_height_inside_attestation_payload() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let mut raw = Vec::new();
+        raw.extend_from_slice(OTS_MAGIC);
+        raw.push(0x01); // version 1
+        raw.push(OP_SHA256);
+        raw.extend_from_slice(&[0xaa; 32]);
+        raw.push(TAG_BRANCH);
+        raw.push(TAG_ATTESTATION);
+        raw.extend_from_slice(&BITCOIN_ATTESTATION_TAG);
+        raw.push(0x01); // payload len 1
+        raw.push(0x80); // unterminated varuint inside payload
+        raw.push(TAG_ATTESTATION);
+        raw.extend_from_slice(&BITCOIN_ATTESTATION_TAG);
+        raw.push(0x01);
+        raw.push(0x01);
+        {
+            let mut buf = INPUT_BUF.lock().unwrap_or_else(|p| p.into_inner());
+            buf.clear();
+            buf.extend_from_slice(&raw);
+        }
+        let n = wasm_dissect_ots();
+        let out = OUTPUT_BUF.lock().unwrap_or_else(|p| p.into_inner());
+        assert_eq!(out.len(), n);
+        let txt = String::from_utf8(out.clone()).unwrap();
+        assert!(
+            txt.contains("Truncated Bitcoin block height inside attestation payload"),
+            "expected bounded payload error, got: {txt}"
+        );
+    }
 }

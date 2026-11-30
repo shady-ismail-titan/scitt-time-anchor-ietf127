@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "scitt_time_anchor_rs"
-version = "2.0.0"
+version = "3.0.0"

@@ -97,6 +97,26 @@ def _json_depth_exceeds(line: str, max_depth: int = MAX_JSON_DEPTH) -> bool:
     return False
 
 
+def _validate_no_surrogates(val: Any) -> None:
+    if isinstance(val, str):
+        try:
+            val.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("Lone UTF-16 surrogate in JSON string") from exc
+        return
+    if isinstance(val, list):
+        stack: List[Any] = list(val)
+        while stack:
+            item = stack.pop()
+            if isinstance(item, str):
+                try:
+                    item.encode("utf-8")
+                except UnicodeEncodeError as exc:
+                    raise ValueError("Lone UTF-16 surrogate in JSON array string") from exc
+            elif isinstance(item, list):
+                stack.extend(item)
+
+
 def _strict_object_pairs(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for k, v in pairs:
@@ -106,11 +126,7 @@ def _strict_object_pairs(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
             raise ValueError("Lone UTF-16 surrogate in JSON key") from exc
         if k in out:
             raise ValueError(f"Duplicate JSON object key: {k!r}")
-        if isinstance(v, str):
-            try:
-                v.encode("utf-8")
-            except UnicodeEncodeError as exc:
-                raise ValueError("Lone UTF-16 surrogate in JSON string") from exc
+        _validate_no_surrogates(v)
         out[k] = v
     return out
 
@@ -244,19 +260,33 @@ def _build_chain_from_cfg(
 def evaluate_case(
     case: Dict[str, Any],
     default_mode: VerifierMode = VerifierMode.DRAFT08,
+    *,
+    lock_mode: bool = False,
 ) -> Dict[str, Any]:
     raw_id = case.get("id")
     case_id = raw_id if isinstance(raw_id, str) else "unknown"
     raw_mode = case.get("mode")
-    mode_str = raw_mode if isinstance(raw_mode, str) else default_mode.value
-    try:
-        mode = VerifierMode(mode_str)
-    except ValueError:
+    if raw_mode is None:
+        mode = default_mode
+    elif isinstance(raw_mode, str):
+        try:
+            mode = VerifierMode(raw_mode)
+        except ValueError:
+            return _invalid_step0(case_id, default_mode)
+    else:
+        return _invalid_step0(case_id, default_mode)
+
+    if lock_mode and mode != default_mode:
         return _invalid_step0(case_id, default_mode)
 
     strict = mode == VerifierMode.STRICT
     raw_im = case.get("input_mode")
-    input_mode = raw_im if isinstance(raw_im, str) else "raw"
+    if raw_im is None:
+        input_mode = "raw"
+    elif isinstance(raw_im, str) and raw_im in ("raw", "cose_sign1", "scitt_ots_ctt"):
+        input_mode = raw_im
+    else:
+        return _invalid_step0(case_id, mode)
 
     artifact_bytes: Optional[bytes]
     if input_mode == "cose_sign1":
@@ -289,7 +319,12 @@ def evaluate_case(
             if det_pl is None:
                 return _invalid_step0(case_id, mode)
         req_rcpt_val = case.get("require_receipt")
-        req_rcpt = req_rcpt_val if isinstance(req_rcpt_val, bool) else strict
+        if req_rcpt_val is None:
+            req_rcpt = strict
+        elif isinstance(req_rcpt_val, bool):
+            req_rcpt = req_rcpt_val
+        else:
+            return _invalid_step0(case_id, mode)
         tbs = compute_scitt_ots_tbs_bytes(
             stmt,
             receipt_bytes=rcpt_bytes,
@@ -310,7 +345,9 @@ def evaluate_case(
                 return _invalid_step0(case_id, mode)
 
     pb_raw_val = case.get("proof_bundle_cbor_b64")
-    if isinstance(pb_raw_val, str):
+    if pb_raw_val is not None:
+        if not isinstance(pb_raw_val, str):
+            return _invalid_step0(case_id, mode)
         pb_raw = _decode_b64_exact(pb_raw_val)
         if pb_raw is None:
             return _invalid_step0(case_id, mode)
@@ -353,13 +390,16 @@ def evaluate_case(
     cand_cfg = case.get("candidate_store")
     cand_store: Optional[CandidateHeaderStore] = None
     if isinstance(cand_cfg, dict):
-        src_str = cand_cfg.get("source", "validated_node")
-        if not isinstance(src_str, str):
-            src_str = "validated_node"
-        try:
-            source = HeaderSource(src_str)
-        except ValueError:
-            source = HeaderSource.PUBLIC_EXPLORER
+        raw_src = cand_cfg.get("source")
+        if raw_src is None:
+            source = HeaderSource.VALIDATED_NODE
+        elif isinstance(raw_src, str):
+            try:
+                source = HeaderSource(raw_src)
+            except ValueError:
+                return _invalid_step0(case_id, mode)
+        else:
+            return _invalid_step0(case_id, mode)
         raw_ch = cand_cfg.get("headers_hex")
         if not isinstance(raw_ch, dict):
             return _invalid_step0(case_id, mode)
@@ -378,16 +418,28 @@ def evaluate_case(
             return _invalid_step0(case_id, mode)
 
     mc_raw = case.get("min_confirmations")
-    min_conf = (
-        mc_raw
-        if isinstance(mc_raw, int) and not isinstance(mc_raw, bool) and mc_raw >= 0
-        else MIN_CONFIRMATIONS
-    )
-    exp_ledger = case.get("expected_ledger_id")
-    if not isinstance(exp_ledger, str):
+    if mc_raw is None:
+        min_conf = MIN_CONFIRMATIONS
+    elif isinstance(mc_raw, int) and not isinstance(mc_raw, bool) and mc_raw >= 0:
+        min_conf = mc_raw
+    else:
+        return _invalid_step0(case_id, mode)
+
+    exp_ledger_raw = case.get("expected_ledger_id")
+    if exp_ledger_raw is None:
         exp_ledger = None
+    elif isinstance(exp_ledger_raw, str):
+        exp_ledger = exp_ledger_raw
+    else:
+        return _invalid_step0(case_id, mode)
+
     req_batch_raw = case.get("require_rfc6962_batch")
-    req_batch = req_batch_raw if isinstance(req_batch_raw, bool) else False
+    if req_batch_raw is None:
+        req_batch = False
+    elif isinstance(req_batch_raw, bool):
+        req_batch = req_batch_raw
+    else:
+        return _invalid_step0(case_id, mode)
 
     res = verify_anchor(
         artifact_bytes=artifact_bytes,
@@ -428,7 +480,7 @@ def main() -> None:
     ap.add_argument(
         "--version",
         action="version",
-        version="%(prog)s 2.0.0",
+        version="%(prog)s 3.0.0",
     )
     ap.add_argument(
         "--mode",
@@ -436,8 +488,14 @@ def main() -> None:
         default="draft08",
         help="Verification profile: draft08 (11-step baseline) or strict (Candidate -09 Strict Profile)",
     )
+    ap.add_argument(
+        "--lock-mode",
+        action="store_true",
+        help="Reject any per-case JSONL 'mode' field that conflicts with --mode (prevents input-controlled downgrade)",
+    )
     args = ap.parse_args()
     default_mode = VerifierMode(args.mode)
+    lock_mode = bool(args.lock_mode)
 
     stdin_buf = sys.stdin.buffer
     read_limit = MAX_JSON_LINE_BYTES + 2
@@ -472,8 +530,8 @@ def main() -> None:
         if case is None:
             sys.stdout.write('{"error": "bad_json"}\n')
             continue
-        out = evaluate_case(case, default_mode=default_mode)
-        sys.stdout.write(json.dumps(out, sort_keys=True) + "\n")
+        out = evaluate_case(case, default_mode=default_mode, lock_mode=lock_mode)
+        sys.stdout.write(json.dumps(out, sort_keys=True, ensure_ascii=False) + "\n")
     sys.stdout.flush()
 
 

@@ -3,46 +3,71 @@
 use std::env;
 use std::io::{self, BufRead, Write};
 
-use scitt_time_anchor_rs::engine::{evaluate_line, MAX_JSON_LINE_BYTES};
+use scitt_time_anchor_rs::engine::{evaluate_line_with_policy, MAX_JSON_LINE_BYTES};
 use scitt_time_anchor_rs::ots::VerifierMode;
 
-fn parse_cli_mode() -> VerifierMode {
+fn parse_cli_options() -> (VerifierMode, bool) {
     let args: Vec<String> = env::args().collect();
+    let mut mode: Option<VerifierMode> = None;
+    let mut lock_mode = false;
     let mut i = 1usize;
     while i < args.len() {
-        if args[i] == "--help" || args[i] == "-h" {
+        let arg = &args[i];
+        if arg == "--help" || arg == "-h" {
             println!(
                 "scitt_time_anchor_rs {} — Clean-room SCITT Time Anchor Verifier (Rust)\n\
-                 Usage: scitt_time_anchor_rs [--mode draft08|strict] [--version] [--help]\n\
+                 Usage: scitt_time_anchor_rs [--mode draft08|strict] [--lock-mode] [--version] [--help]\n\
+                 Options:\n\
+                   --mode <draft08|strict>  Default verification profile (default: draft08)\n\
+                   --lock-mode              Reject any input record whose per-case 'mode' differs\n\
+                                            from --mode (prevents untrusted profile downgrade)\n\
                  NOTE: Verifies temporal anchoring only; COSE cryptographic signature\n\
                  verification is delegated to your SCITT verifier / Trust Store.",
                 env!("CARGO_PKG_VERSION")
             );
             std::process::exit(0);
         }
-        if args[i] == "--version" || args[i] == "-V" {
+        if arg == "--version" || arg == "-V" {
             println!("scitt_time_anchor_rs {}", env!("CARGO_PKG_VERSION"));
             std::process::exit(0);
         }
-        if args[i] == "--mode" && i + 1 < args.len() {
+        if arg == "--lock-mode" {
+            lock_mode = true;
+            i += 1;
+            continue;
+        }
+        if arg == "--mode" {
+            if i + 1 >= args.len() {
+                eprintln!("Missing value for --mode; expected draft08 or strict");
+                std::process::exit(2);
+            }
             if let Some(m) = VerifierMode::from_str_name(&args[i + 1]) {
-                return m;
+                mode = Some(m);
+                i += 2;
+                continue;
             }
             eprintln!(
                 "Invalid --mode '{}'; expected draft08 or strict",
                 args[i + 1]
             );
             std::process::exit(2);
-        } else if let Some(rest) = args[i].strip_prefix("--mode=") {
+        }
+        if let Some(rest) = arg.strip_prefix("--mode=") {
             if let Some(m) = VerifierMode::from_str_name(rest) {
-                return m;
+                mode = Some(m);
+                i += 1;
+                continue;
             }
             eprintln!("Invalid --mode '{}'; expected draft08 or strict", rest);
             std::process::exit(2);
         }
-        i += 1;
+        eprintln!(
+            "Unrecognized argument '{}'; usage: scitt_time_anchor_rs [--mode draft08|strict] [--lock-mode] [--version] [--help]",
+            arg
+        );
+        std::process::exit(2);
     }
-    VerifierMode::Draft08
+    (mode.unwrap_or(VerifierMode::Draft08), lock_mode)
 }
 
 enum BoundedLine {
@@ -102,7 +127,7 @@ fn read_bounded_line<R: BufRead>(
 }
 
 fn main() {
-    let default_mode = parse_cli_mode();
+    let (default_mode, lock_mode) = parse_cli_options();
     let stdin = io::stdin();
     let mut reader = stdin.lock();
     let stdout = io::stdout();
@@ -127,7 +152,7 @@ fn main() {
                 if trimmed.is_empty() {
                     continue;
                 }
-                let resp = evaluate_line(trimmed, default_mode);
+                let resp = evaluate_line_with_policy(trimmed, default_mode, lock_mode);
                 let _ = writeln!(out, "{}", resp);
             }
             Err(_) => break,

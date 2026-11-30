@@ -8,10 +8,10 @@
     "web/scitt_time_anchor.wasm (wasm32-unknown-unknown in Node V8)"
   ],
   "wasm_binary_metrics": {
-    "uncompressed_bytes": 110256,
-    "uncompressed_kb": 107.67,
-    "gzipped_bytes": 48009,
-    "gzipped_kb": 46.88
+    "uncompressed_bytes": 176562,
+    "uncompressed_kb": 172.42,
+    "gzipped_bytes": 58630,
+    "gzipped_kb": 57.26
   },
   "profile_distribution": {
     "draft08": 22666,
@@ -51,13 +51,13 @@
     "total_divergences": 0
   },
   "timings_ms": {
-    "vector_generation_ms": 91.22,
-    "python_parallel_eval_ms": 1256.03,
-    "rust_native_cli_eval_ms": 2038.99,
-    "wasm_node_v8_eval_ms": 2152.93,
-    "rust_us_per_vector": 40.78,
-    "wasm_us_per_vector": 43.06,
-    "total_wall_ms": 5895.35
+    "vector_generation_ms": 91.25,
+    "python_parallel_eval_ms": 1307.06,
+    "rust_native_cli_eval_ms": 2067.81,
+    "wasm_node_v8_eval_ms": 2344.45,
+    "rust_us_per_vector": 41.36,
+    "wasm_us_per_vector": 46.89,
+    "total_wall_ms": 6186.77
   },
   "verdict": "PASS"
 }

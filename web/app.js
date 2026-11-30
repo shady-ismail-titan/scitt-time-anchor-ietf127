@@ -10,6 +10,7 @@
   let activePresetIdx = 0;
   let activeMode = "strict";
   let customBytesOverride = null;
+  let inputGeneration = 0;
   let activeDissection = null;
   let activeRawBytes = new Uint8Array(0);
 
@@ -46,7 +47,7 @@
     }
     const out = new Uint8Array(byteLen);
     for (let i = 0; i < byteLen; i++) {
-      out[i] = parseInt(clean.substr(i * 2, 2), 16);
+      out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
     }
     return { bytes: out };
   }
@@ -88,10 +89,15 @@
   }
 
   function formatUnixUtc(sec) {
-    if (sec === null || sec === undefined) {
+    if (sec === null || sec === undefined || !Number.isFinite(Number(sec))) {
       return "null";
     }
-    const iso = new Date(sec * 1000).toISOString().replace(".000Z", "Z");
+    const ms = Number(sec) * 1000;
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) {
+      return String(sec);
+    }
+    const iso = d.toISOString().replace(".000Z", "Z");
     return sec + " (" + iso.slice(11) + ")";
   }
 
@@ -256,23 +262,26 @@
 
     const step = Number(res.step);
     let failIdx = -1;
-    let warnInstead = false;
+    let warnInstead = res.outcome === "unverifiable";
     if (step === 0) {
       failIdx = 0;
     } else if (step <= 2) {
       failIdx = 1;
     } else if (step === 3) {
       failIdx = 2;
-    } else if (step === 4) {
+    } else if (step === 4 || step === 5) {
       failIdx = 3;
-      warnInstead = true;
+    } else if (step === 6 || step === 7) {
+      failIdx = 4;
     } else if (step === 8) {
       const hasMismatched = Number(res.mismatched_branches || 0) > 0;
       failIdx = hasMismatched ? 5 : 4;
-      warnInstead = res.outcome === "unverifiable";
     } else if (step === 9) {
       failIdx = 5;
-      warnInstead = true;
+    } else if (step >= 10) {
+      failIdx = 6;
+    } else if (res.outcome !== "valid") {
+      failIdx = stages.length - 1;
     }
 
     return stages.map((st, idx) => {
@@ -297,7 +306,7 @@
     const banner = document.getElementById("active-verdict-banner");
     banner.classList.remove("is-valid", "is-invalid", "is-unverifiable");
 
-    const modeLabel = activeMode === "strict" ? "strict (v2.0)" : "draft08";
+    const modeLabel = activeMode === "strict" ? "strict (v3.0)" : "draft08";
     document.getElementById("avb-mode-pill").textContent = "Active Profile: " + modeLabel;
 
     const badge = document.getElementById("active-verdict-badge");
@@ -646,7 +655,7 @@
     const banner = document.getElementById("active-verdict-banner");
     banner.classList.remove("is-valid", "is-invalid", "is-unverifiable");
     banner.classList.add("is-unverifiable");
-    document.getElementById("avb-mode-pill").textContent = "Runtime: CLI Fallback (" + (activeMode === "strict" ? "strict v2.0" : "draft08") + ")";
+    document.getElementById("avb-mode-pill").textContent = "Runtime: CLI Fallback (" + (activeMode === "strict" ? "strict v3.0" : "draft08") + ")";
     document.getElementById("brief-cite").textContent = "Apple Lockdown Mode / Strict CSP Graceful Fallback";
     document.getElementById("brief-title").textContent = "WebAssembly Disabled in Current Browser Environment";
 
@@ -769,7 +778,7 @@
     let resStrict;
     const explorerOnly = document.getElementById("explorer-only-toggle").checked;
 
-    if (!customBytesOverride && preset.raw_jsonl_draft08 && preset.raw_jsonl_strict) {
+    if (!customBytesOverride && !explorerOnly && preset.raw_jsonl_draft08 && preset.raw_jsonl_strict) {
       [resDraft, resStrict] = callWasmEvalJsonlLines(
         [preset.raw_jsonl_draft08, preset.raw_jsonl_strict],
         activeMode === "strict" ? 1 : 0
@@ -930,6 +939,7 @@
       btn.dataset.presetId = p.id;
       btn.textContent = p.short_label;
       btn.addEventListener("click", function () {
+        inputGeneration += 1;
         activePresetIdx = idx;
         customBytesOverride = null;
         document.querySelectorAll("#preset-grid .preset-btn").forEach((b, j) => {
@@ -968,11 +978,15 @@
     const d50 = lab.differential_50k;
 
     const mStrip = document.getElementById("interop-metrics");
+    const totalVecs = d50.total_vectors_executed || d50.total_cases || 50000;
+    const divCount = Number.isFinite(d50.pairwise_divergences)
+      ? d50.pairwise_divergences
+      : (Number.isFinite(d50.triple_engine_divergences) ? d50.triple_engine_divergences : 0);
     const metrics = [
       ["External organizations", String(io.external_orgs), "Independent third-party codebases executed"],
       ["Interop vectors", String(io.matrix.length), "Official D.5, wild Mainnet & Z3 witnesses"],
       ["Mainnet positive parity", "100%", "Blocks 957289, 960175, 960468, 968588, 968752"],
-      ["Internal differential fuzz", (d50.total_vectors_executed || 50000).toLocaleString(), "0 divergences across Python, Rust & WASM"]
+      ["Internal differential fuzz", totalVecs.toLocaleString(), divCount + " divergences across Python, Rust & WASM"]
     ];
     for (const [lbl, num, note] of metrics) {
       mStrip.appendChild(createMetricBox(lbl, num, note));
@@ -1103,12 +1117,12 @@
     const dHdrs = ["Engine", "Cases Evaluated", "draft08 / strict Split", "Mean Latency", "Pairwise Divergences"];
     dTbl.appendChild(buildTableHead(dHdrs));
     const dTb = document.createElement("tbody");
-    const totalVecs = d50.total_vectors_executed || d50.total_cases || 50000;
     const splitObj = d50.profile_distribution || d50.mode_counts;
+    const divStr = String(divCount);
     const dRows = [
-      ["Clean-Room Python 3 CLI", totalVecs.toLocaleString(), splitObj.draft08 + " / " + splitObj.strict, ((d50.timings_ms.python_parallel_eval_ms * 1000) / totalVecs).toFixed(2) + " µs/vec", "0"],
-      ["Native Rust (#![forbid(unsafe_code)])", totalVecs.toLocaleString(), splitObj.draft08 + " / " + splitObj.strict, d50.timings_ms.rust_us_per_vector + " µs/vec", "0"],
-      ["Compiled wasm32 (Node V8)", totalVecs.toLocaleString(), splitObj.draft08 + " / " + splitObj.strict, d50.timings_ms.wasm_us_per_vector + " µs/vec", "0"]
+      ["Clean-Room Python 3 CLI", totalVecs.toLocaleString(), splitObj.draft08 + " / " + splitObj.strict, ((d50.timings_ms.python_parallel_eval_ms * 1000) / totalVecs).toFixed(2) + " µs/vec", divStr],
+      ["Native Rust (#![forbid(unsafe_code)])", totalVecs.toLocaleString(), splitObj.draft08 + " / " + splitObj.strict, d50.timings_ms.rust_us_per_vector + " µs/vec", divStr],
+      ["Compiled wasm32 (Node V8)", totalVecs.toLocaleString(), splitObj.draft08 + " / " + splitObj.strict, d50.timings_ms.wasm_us_per_vector + " µs/vec", divStr]
     ];
     for (const r of dRows) {
       const tr = document.createElement("tr");
@@ -1128,7 +1142,8 @@
   function initZ3Tab() {
     const z3 = window.SCITT_LAB_DATA.z3_formal;
     const mStrip = document.getElementById("z3-metrics");
-    const totalTheorems = (z3.formal_findings ? z3.formal_findings.length : 8) + Object.keys(z3.soundness_proof || {}).length;
+    const findingsList = Array.isArray(z3.formal_findings) ? z3.formal_findings : [];
+    const totalTheorems = findingsList.length + Object.keys(z3.soundness_proof || {}).length;
     const items = [
       ["SMT solver", "Z3 " + z3.z3_version, "Arithmetic & bit-vector decision procedures"],
       ["Verified findings", String(z3.findings_verified_count) + " / 8", totalTheorems + " formal theorems verified (UNSAT)"],
@@ -1147,7 +1162,7 @@
       "Concrete Witness"
     ];
     const tbody = document.getElementById("z3-tbody");
-    for (const f of z3.formal_findings) {
+    for (const f of findingsList) {
       const tr = document.createElement("tr");
       const cells = [
         f.id,
@@ -1255,6 +1270,7 @@
     });
 
     document.getElementById("btn-run-custom-hex").addEventListener("click", function () {
+      inputGeneration += 1;
       const rawText = document.getElementById("custom-hex-input").value;
       const parsed = hexToBytes(rawText);
       if (parsed.error) {
@@ -1266,6 +1282,7 @@
     });
 
     document.getElementById("btn-reset-preset").addEventListener("click", function () {
+      inputGeneration += 1;
       customBytesOverride = null;
       const preset = window.SCITT_LAB_DATA.presets[activePresetIdx];
       document.getElementById("custom-hex-input").value = preset.ots_hex;
@@ -1275,9 +1292,11 @@
 
     document.getElementById("ots-file-input").addEventListener("change", function (ev) {
       const file = ev.target.files && ev.target.files[0];
+      ev.target.value = "";
       if (!file) {
         return;
       }
+      const myGen = ++inputGeneration;
       if (file.size > MAX_UI_BINARY_BYTES) {
         setFeedbackBanner(
           "Rejected oversized binary '" +
@@ -1286,19 +1305,35 @@
             file.size.toLocaleString() +
             " bytes). Interactive Byte-Ray limit is 262,144 bytes."
         );
-        ev.target.value = "";
         return;
       }
       const reader = new FileReader();
-      reader.onload = function () {
-        const u8 = new Uint8Array(reader.result);
-        if (u8.length === 0) {
-          setFeedbackBanner("Uploaded file '" + file.name + "' is empty (0 bytes).");
+      reader.onerror = function () {
+        if (myGen !== inputGeneration) {
           return;
         }
-        customBytesOverride = u8;
-        document.getElementById("custom-hex-input").value = bytesToHex(u8);
-        evaluateActiveState();
+        setFeedbackBanner("Failed to read file '" + file.name + "' from local filesystem.");
+      };
+      reader.onload = function () {
+        if (myGen !== inputGeneration) {
+          return;
+        }
+        try {
+          if (!(reader.result instanceof ArrayBuffer)) {
+            setFeedbackBanner("Failed to decode binary contents of '" + file.name + "'.");
+            return;
+          }
+          const u8 = new Uint8Array(reader.result);
+          if (u8.length === 0) {
+            setFeedbackBanner("Uploaded file '" + file.name + "' is empty (0 bytes).");
+            return;
+          }
+          customBytesOverride = u8;
+          document.getElementById("custom-hex-input").value = bytesToHex(u8);
+          evaluateActiveState();
+        } catch (err) {
+          setFeedbackBanner("Error inspecting '" + file.name + "': " + (err && err.message ? err.message : String(err)));
+        }
       };
       reader.readAsArrayBuffer(file);
     });
@@ -1326,11 +1361,14 @@
       return mq && mq.matches ? "dark" : "light";
     }
 
+    let sessionTheme = getStoredTheme();
+
     function applyTheme(stored) {
-      if (stored === "light" || stored === "dark") {
-        document.documentElement.dataset.theme = stored;
+      sessionTheme = stored === "light" || stored === "dark" ? stored : null;
+      if (sessionTheme) {
+        document.documentElement.dataset.theme = sessionTheme;
         if (meta) {
-          meta.setAttribute("content", stored);
+          meta.setAttribute("content", sessionTheme);
         }
       } else {
         delete document.documentElement.dataset.theme;
@@ -1338,17 +1376,17 @@
           meta.setAttribute("content", "light dark");
         }
       }
-      const effective = stored || getSystemTheme();
+      const effective = sessionTheme || getSystemTheme();
       const target = effective === "dark" ? "light" : "dark";
       btn.textContent = "Theme: " + (effective === "dark" ? "Dark" : "Light");
       btn.setAttribute("aria-label", "Switch color theme to " + target + " mode");
       btn.setAttribute("aria-pressed", effective === "dark" ? "true" : "false");
     }
 
-    applyTheme(getStoredTheme());
+    applyTheme(sessionTheme);
 
     btn.addEventListener("click", function () {
-      const currentEffective = getStoredTheme() || getSystemTheme();
+      const currentEffective = sessionTheme || getSystemTheme();
       const nextTarget = currentEffective === "dark" ? "light" : "dark";
       const nextStored = nextTarget === getSystemTheme() ? null : nextTarget;
       try {
@@ -1358,7 +1396,7 @@
           localStorage.setItem(THEME_KEY, nextStored);
         }
       } catch (_) {
-        /* Storage blocked; keep DOM override for current session */
+        /* Storage blocked; keep DOM override in sessionTheme for current session */
         applyTheme(nextTarget);
         return;
       }
@@ -1367,7 +1405,7 @@
 
     if (mq && mq.addEventListener) {
       mq.addEventListener("change", function () {
-        applyTheme(getStoredTheme());
+        applyTheme(getStoredTheme() || sessionTheme);
       });
     }
     window.addEventListener("storage", function (ev) {
@@ -1383,14 +1421,16 @@
     const meta = window.SCITT_WASM_META;
     if (meta && typeof meta.raw_bytes === "number") {
       const decKb = (meta.raw_bytes / 1000).toFixed(1);
-      const gzKb = (meta.gzip_bytes / 1000).toFixed(1);
+      const gzKb = typeof meta.gzip_bytes === "number" ? (meta.gzip_bytes / 1000).toFixed(1) : "?";
       document.getElementById("wasm-size-chip").textContent =
         "wasm32 · " + decKb + " KB (" + gzKb + " KB gzip)";
       document.getElementById("btn-download-wasm").textContent =
         "Download .wasm (" + decKb + " KB)";
-      const fSha = document.getElementById("footer-sha256");
-      fSha.classList.add("footer-sha");
-      fSha.textContent = "WASM SHA-256: " + meta.sha256.slice(0, 24) + "…";
+      if (typeof meta.sha256 === "string" && meta.sha256.length > 0) {
+        const fSha = document.getElementById("footer-sha256");
+        fSha.classList.add("footer-sha");
+        fSha.textContent = "WASM SHA-256: " + meta.sha256.slice(0, 24) + "…";
+      }
     }
 
     initModeControls();

@@ -2,8 +2,8 @@
   "mode": "standalone",
   "totalCalls": 120000,
   "memStart": 1114112,
-  "memAfter100kBatch": 4063232,
-  "memAfterExtra20kSingleCalls": 4063232,
+  "memAfter100kBatch": 4128768,
+  "memAfterExtra20kSingleCalls": 4128768,
   "deltaAfterSteadyStateBytes": 0,
   "verdict": "PASS"
 }

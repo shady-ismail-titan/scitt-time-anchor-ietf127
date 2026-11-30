@@ -11,7 +11,7 @@
 | 5 | **CryptoGeekPT** (Tiago Pinto) | `interop-fassbender-scitt-time-anchor-03` (`verify.py` + Mainnet proofs) | `-03` Clean-Room | Python 3 |
 | 6 | **DPS / Laurent Lemonnier** | `dps-scitt-decision-layer/interop/umarise/verify_anchor.py` | `-08` Clean-Room | Python 3 |
 | 7 | **SCITT COSE Envelope Fixtures** (`WEXP` + `iSoluce`) | `wexp-interop` (`scitt-receipt-boundary-001`) + live `ts.isoluce.net/checkpoint` (`pycose 1.1.0` / `cbor2 5.9.0`) | Section 6 `COSE_Sign1` Header `394` (`RFC 9942` / `RFC 9864`) | Python 3 |
-| 8 | **This Clean-Room Suite** | Triple-Engine Verifier (`Python` + `#![forbid(unsafe_code)]` `Rust` + `112.0 KB` / `44.7 KB gzip` `WASM`) | `-08` & Candidate `-09` `strict` | Python + Native + V8 WASM |
+| 8 | **This Clean-Room Suite** | Triple-Engine Verifier (`Python` + `#![forbid(unsafe_code)]` `Rust` + `176.2 KB` / `58.4 KB gzip` `WASM`) | `-08` & Candidate `-09` `strict` | Python + Native + V8 WASM |
 
 > **Methodology & Target-Revision Fairness Note:**
 > - **Target Draft Evolution (`-03`, `-06`, `-08`, Candidate `-09`):** `CryptoGeekPT` targets `draft-fassbender-scitt-time-anchor-03` and `EMILIA Protocol` targets `-06`, whereas `Umarise`, `DPS / Lemonnier`, and `--mode draft08` target `-08`. Differences on newer tightening rules reflect specification evolution across draft revisions rather than defects in earlier clean-room implementations.

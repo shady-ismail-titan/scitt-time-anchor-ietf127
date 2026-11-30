@@ -512,7 +512,7 @@ def audit_finding_7_scitt_transparent_hash_mismatch() -> Dict[str, Any]:
 
 
 def audit_finding_8_consensus_target_and_retarget() -> Dict[str, Any]:
-    """Finding #8 (`Z3-8`, IETF 127 Hackathon Slide 4 `-09` update):
+    """Finding #8 (`Z3-8`, Bitcoin Mainnet consensus `-09` update):
     Trivial-Target Forged Chain Acceptance (`draft08`) vs Mainnet `powLimit` + `4x` Retarget Soundness (`strict`).
     """
     # Part A (draft08 SAT witness): When a verifier only checks `hash <= target(nBits)` per header
@@ -559,7 +559,7 @@ def audit_finding_8_consensus_target_and_retarget() -> Dict[str, Any]:
     assert s_str.check() == z3.unsat
 
     return {
-        "id": "FINDING-08 (Z3-8 / IETF 127 Slide 4 -09 validated_chain)",
+        "id": "FINDING-08 (Z3-8 / Bitcoin Mainnet Consensus -09 validated_chain)",
         "title": "Mainnet Target Ceiling (powLimit & Post-CSV Floor) + 4x Retarget & Mid-Epoch Invariance",
         "draft08_result": "SAT (Trivial-target 0x207fffff forged 6-block chain passes self-referential hash <= target)",
         "strict_result": "UNSAT (0 trivial-target, mid-epoch drift, or >4x retarget violations reachable on Mainnet)",

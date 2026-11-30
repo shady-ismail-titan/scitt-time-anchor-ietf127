@@ -20,10 +20,10 @@
     "verdict": "PASS"
   },
   "timings_ms": {
-    "gen_ms": 162.95,
-    "python_ms": 994.87,
-    "rust_ms": 2270.22,
-    "wasm_ms": 3175.29
+    "gen_ms": 163.64,
+    "python_ms": 1043.21,
+    "rust_ms": 2274.07,
+    "wasm_ms": 3355.25
   },
   "verdict": "PASS"
 }

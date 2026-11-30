@@ -99,7 +99,7 @@ jobs:
       - name: Build native Rust CLI release binary
         run: |
           RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/build -C strip=debuginfo" \
-          cargo build --manifest-path scitt_time_anchor_rs/Cargo.toml --release
+          cargo build --locked --manifest-path scitt_time_anchor_rs/Cargo.toml --release
 
       - name: Run Appendix D & strict witness conformance suite
         run: python3 verification_suite/test_appendix_d_conformance.py
@@ -107,12 +107,16 @@ jobs:
       - name: Run 64-variant CBOR framing-space empirical study
         run: python3 verification_suite/experiment_cbor_framing_space_64.py
 
-      - name: Verify PEP 621 wheel packaging and CLI smoke test
+      - name: Run Blind Salted-Commitment Verification Pack (Python, Rust, WASM)
+        run: python3 verification_suite/verify_blind_pack.py --engine all
+
+      - name: Verify PEP 621 wheel packaging, PEP 561 py.typed, and -OO CLI smoke test
         run: |
           python3 -m venv /tmp/ci_pkg_venv
           /tmp/ci_pkg_venv/bin/pip install .
           /tmp/ci_pkg_venv/bin/scitt-time-anchor --help
           /tmp/ci_pkg_venv/bin/scitt-time-anchor --version
+          /tmp/ci_pkg_venv/bin/python -OO -c "import scitt_time_anchor, pathlib; p = pathlib.Path(scitt_time_anchor.__file__).parent / 'py.typed'; assert p.is_file(), 'Missing py.typed'; assert len(scitt_time_anchor.__all__) >= 44"
           python3 - <<'PY'
           import base64, json, subprocess
           from pathlib import Path
@@ -175,19 +179,19 @@ jobs:
           PY
 
       - name: Run Clippy lint gate (warnings denied)
-        run: cargo clippy --manifest-path scitt_time_anchor_rs/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path scitt_time_anchor_rs/Cargo.toml --all-targets -- -D warnings
 
       - name: Run Rust release unit tests and CLI build
         run: |
-          cargo test --manifest-path scitt_time_anchor_rs/Cargo.toml --release --lib
+          cargo test --locked --manifest-path scitt_time_anchor_rs/Cargo.toml --release --lib
           RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/build -C strip=debuginfo" \
-          cargo build --manifest-path scitt_time_anchor_rs/Cargo.toml --release
+          cargo build --locked --manifest-path scitt_time_anchor_rs/Cargo.toml --release
 
       - name: Build wasm32-unknown-unknown target cleanly
         run: |
           export SOURCE_DATE_EPOCH=1795737600
           RUSTFLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/build" \
-          cargo build --manifest-path scitt_time_anchor_rs/wasm_cdylib/Cargo.toml --release --target wasm32-unknown-unknown
+          cargo build --locked --manifest-path scitt_time_anchor_rs/wasm_cdylib/Cargo.toml --release --target wasm32-unknown-unknown
 
       - name: Reproducible WASM double-build gate (OpenSSF Gold)
         run: |
@@ -195,10 +199,10 @@ jobs:
           COMMON_FLAGS="--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=$HOME=/build"
           RUSTFLAGS="$COMMON_FLAGS --remap-path-prefix=/tmp/wasm_repro_a=/target" \
           CARGO_TARGET_DIR=/tmp/wasm_repro_a \
-            cargo build --manifest-path scitt_time_anchor_rs/wasm_cdylib/Cargo.toml --release --target wasm32-unknown-unknown
+            cargo build --locked --manifest-path scitt_time_anchor_rs/wasm_cdylib/Cargo.toml --release --target wasm32-unknown-unknown
           RUSTFLAGS="$COMMON_FLAGS --remap-path-prefix=/tmp/wasm_repro_b=/target" \
           CARGO_TARGET_DIR=/tmp/wasm_repro_b \
-            cargo build --manifest-path scitt_time_anchor_rs/wasm_cdylib/Cargo.toml --release --target wasm32-unknown-unknown
+            cargo build --locked --manifest-path scitt_time_anchor_rs/wasm_cdylib/Cargo.toml --release --target wasm32-unknown-unknown
           HASH_A=$(sha256sum /tmp/wasm_repro_a/wasm32-unknown-unknown/release/scitt_time_anchor_wasm.wasm | awk '{print $1}')
           HASH_B=$(sha256sum /tmp/wasm_repro_b/wasm32-unknown-unknown/release/scitt_time_anchor_wasm.wasm | awk '{print $1}')
           echo "WASM Repro Build A: $HASH_A"
@@ -206,20 +210,34 @@ jobs:
           test "$HASH_A" = "$HASH_B"
           rm -rf /tmp/wasm_repro_a /tmp/wasm_repro_b
 
-      - name: Artifact forensics gate (wheel, native CLI, and WASM)
+      - name: Artifact forensics gate (wheel, sdist, native CLI, and WASM)
         run: |
+          export SOURCE_DATE_EPOCH=1795737600
           mkdir -p /tmp/ci_forensics
-          python3 -m pip wheel --no-deps -w /tmp/ci_forensics .
+          python3 -m pip install --no-cache-dir "build==1.2.2.post1" "twine==6.1.0"
+          python3 -m build --outdir /tmp/ci_forensics .
+          python3 -m twine check --strict /tmp/ci_forensics/*
           python3 - <<'PY'
-          import zipfile
+          import tarfile, zipfile
           from pathlib import Path
 
           forbidden_exact = [
               b"/Users/",
               b"/home/",
               b"gh" + b"p_",
+              b"github_" + b"pat_",
+              b"gh" + b"o_",
+              b"gh" + b"u_",
+              b"gh" + b"s_",
+              b"gh" + b"r_",
               b"AK" + b"IA",
               b"BEGIN PRIVATE " + b"KEY",
+              b"BEGIN RSA PRIVATE " + b"KEY",
+              b"BEGIN EC PRIVATE " + b"KEY",
+              b"BEGIN ENCRYPTED PRIVATE " + b"KEY",
+              b"BEGIN OPENSSH PRIVATE " + b"KEY",
+              b"BEGIN DSA PRIVATE " + b"KEY",
+              b"BEGIN PGP PRIVATE KEY " + b"BLOCK",
           ]
           forbidden_ci = [b"sci" + b"verify"]
 
@@ -231,12 +249,36 @@ jobs:
                   assert tok not in lower, f"Forbidden cross-identity token {tok!r} leaked in {label}"
 
           wheels = sorted(Path("/tmp/ci_forensics").glob("*.whl"))
-          assert wheels, "No wheel built for forensics inspection"
+          sdists = sorted(Path("/tmp/ci_forensics").glob("*.tar.gz"))
+          assert len(wheels) == 1 and len(sdists) == 1, "Expected 1 wheel and 1 sdist for forensics inspection"
           for whl in wheels:
               scan_blob(str(whl), whl.read_bytes())
               with zipfile.ZipFile(whl) as zf:
-                  for name in zf.namelist():
-                      scan_blob(f"{whl.name}:{name}", zf.read(name))
+                  seen_zip = set()
+                  for info in zf.infolist():
+                      assert info.filename not in seen_zip, f"Duplicate ZIP member {info.filename!r}"
+                      assert not info.filename.startswith("/") and ".." not in Path(info.filename).parts, (
+                          f"Unsafe ZIP member path {info.filename!r}"
+                      )
+                      assert ((info.external_attr >> 16) & 0o170000) != 0o120000, (
+                          f"Unexpected symlink {info.filename!r} in {whl.name}"
+                      )
+                      seen_zip.add(info.filename)
+                      scan_blob(f"{whl.name}:{info.filename}", zf.read(info))
+          for tgz in sdists:
+              with tarfile.open(tgz, "r:gz") as tf:
+                  seen_tar = set()
+                  for m in tf.getmembers():
+                      assert m.isfile() or m.isdir(), f"Non-regular tar member {m.name!r} (type={m.type!r})"
+                      assert not m.name.startswith("/") and ".." not in Path(m.name).parts, (
+                          f"Unsafe tar member path {m.name!r}"
+                      )
+                      assert m.name not in seen_tar, f"Duplicate tar member {m.name!r}"
+                      seen_tar.add(m.name)
+                      if m.isfile():
+                          f = tf.extractfile(m)
+                          if f is not None:
+                              scan_blob(f"{tgz.name}:{m.name}", f.read())
 
           for bin_path in [
               Path("scitt_time_anchor_rs/target/release/scitt_time_anchor_rs"),
@@ -245,7 +287,7 @@ jobs:
               assert bin_path.is_file(), f"Missing built artifact: {bin_path}"
               scan_blob(str(bin_path), bin_path.read_bytes())
 
-          print("Artifact forensics gate passed (wheel, native Rust CLI, and WASM clean).")
+          print("Artifact forensics gate passed (wheel, sdist, native Rust CLI, and WASM clean).")
           PY
           rm -rf /tmp/ci_forensics build scitt_time_anchor_py/*.egg-info
 

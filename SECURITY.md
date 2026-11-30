@@ -6,7 +6,8 @@ Only the latest major release line receives security fixes and conformance updat
 
 | Version | Status |
 | :--- | :--- |
-| `2.0.x` | Supported (active) |
+| `3.0.x` | Supported (active) |
+| `2.0.x` | Security fixes migrated to `3.0.x` |
 | `1.0.x` | End-of-life (unsupported) |
 
 ## Reporting a Vulnerability (Private Disclosure)
@@ -27,10 +28,10 @@ Please include:
 - Minimal reproducible input (JSONL payload, hex/Base64 `.ots`, CBOR `ProofBundle`, or `COSE_Sign1` bytes).
 - Expected versus observed verdict or resource behavior.
 
-## Response & Triage Commitments
+## Response & Triage Commitments (EU CRA Art. 14 Aligned)
 
-- **Acknowledgement SLA:** Within **48 hours** of receipt.
-- **Initial Triage Target:** Within **14 calendar days** (severity assessment, reproduction confirmation, and remediation plan).
+- **Early-Warning Acknowledgement & Active-Exploitation Triage SLA:** Within **24 hours** of receipt (aligned with Regulation (EU) 2024/2847 Cyber Resilience Act Article 14 early-warning timelines).
+- **Initial Root-Cause Triage Target:** Within **7 calendar days** (severity assessment, reproduction confirmation across all three engines, and remediation plan).
 - **Disclosure:** Confirmed fixes are released with regression vectors across all three engines (`Python`, `Rust`, `WASM`), documented in `CHANGELOG.md`, and published via GitHub Security Advisories with CWE/CVE identifiers where applicable.
 
 ## Safe Harbor
@@ -59,4 +60,4 @@ Good-faith security research conducted against this open-source verifier, its re
 - **Zero Runtime Dependencies:** Python standard library only (`scitt_time_anchor_py`); zero external crates (`scitt_time_anchor_rs` and `scitt_time_anchor_wasm`).
 - **Memory Safety:** `#![forbid(unsafe_code)]` enforced in Rust core and CI.
 - **Zero Secrets & Zero Egress:** No private keys, credentials, or outbound network calls in CLI, library, or WebAssembly builds.
-- **Supply-Chain Provenance:** SHA-pinned GitHub Actions, FSFE REUSE 3.3 licensing metadata, CycloneDX 1.5 SBOM (`sbom.cdx.json`), OpenVEX v0.2.0 baseline (`openvex.json`), OpenSSF OSPS Baseline attestation (`osps-baseline.json`), OpenSSF Scorecard monitoring, bit-for-bit reproducible WASM builds, and SLSA v1 release attestations.
+- **Supply-Chain Provenance:** SHA-pinned GitHub Actions, FSFE REUSE 3.3 licensing metadata (`Apache-2.0` + `OFL-1.1` local fonts), CycloneDX 1.6 SBOM (`sbom.cdx.json`), OpenVEX v0.2.0 baseline (`openvex.json`), OpenSSF OSPS Baseline attestation (`osps-baseline.json`), OpenSSF Scorecard monitoring, bit-for-bit reproducible WASM builds, and SLSA v1 release attestations.

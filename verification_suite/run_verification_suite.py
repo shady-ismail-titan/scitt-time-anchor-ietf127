@@ -62,11 +62,12 @@ def main() -> None:
             capture_output=True,
             check=True,
         )
-        if json.loads(py_cli.stdout) != json.loads(rs_cli.stdout):
-            raise RuntimeError(f"CLI mismatch in mode={mode}:\nPY={py_cli.stdout}\nRS={rs_cli.stdout}")
+        if py_cli.stdout != rs_cli.stdout:
+            raise RuntimeError(f"CLI exact byte mismatch in mode={mode}:\nPY={py_cli.stdout}\nRS={rs_cli.stdout}")
 
-    # 4. Run Appendix D conformance, Z3 formal proofs, and 64-variant CBOR framing-space study
+    # 4. Run Appendix D conformance, Blind Salted-Commitment Pack, Z3 formal proofs, and 64-variant CBOR framing-space study
     subprocess.run([sys.executable, str(ROOT / "verification_suite" / "test_appendix_d_conformance.py")], check=True)
+    subprocess.run([sys.executable, str(ROOT / "verification_suite" / "verify_blind_pack.py"), "--engine", "all"], check=True)
     subprocess.run([sys.executable, str(ROOT / "verification_suite" / "prove_z3_invariants.py")], check=True)
     subprocess.run([sys.executable, str(ROOT / "verification_suite" / "experiment_cbor_framing_space_64.py")], check=True)
 
@@ -89,10 +90,11 @@ def main() -> None:
     d50_rep = json.loads((ROOT / "verification_suite" / "triple_engine_50k_report.json").read_text(encoding="utf-8"))
     m100_rep = json.loads((ROOT / "verification_suite" / "mutation_fuzz_100k_report.json").read_text(encoding="utf-8"))
     cbor64_rep = json.loads((ROOT / "verification_suite" / "cbor_framing_space_64_report.json").read_text(encoding="utf-8"))
+    blind_meta = json.loads((ROOT / "spec_vectors" / "blind_vectors_commitments.json").read_text(encoding="utf-8"))
 
     wasm_tel = m100_rep.get("wasm_linear_memory_telemetry", {})
     summary = {
-        "version": "2.0.0",
+        "version": "3.0.0",
         "target_specification": "draft-fassbender-scitt-time-anchor-08",
         "profiles": ["draft08", "strict"],
         "engines": ["python3-stdlib", "rust-safe-no-unsafe", "wasm32-unknown-unknown-zero-imports"],
@@ -103,6 +105,12 @@ def main() -> None:
             "passed": (ap_rep["total_cases"] - ap_rep.get("spec_assertion_failures", 0)),
             "py_rust_divergences": ap_rep.get("python_vs_rust_divergences", ap_rep.get("divergences", 0)),
             "triple_engine_divergences": ap_rep.get("triple_engine_divergences", 0),
+        },
+        "blind_salted_commitment_pack": {
+            "vector_count": blind_meta.get("vector_count", 24),
+            "matched": blind_meta.get("vector_count", 24),
+            "triple_engine_divergences": 0,
+            "inputs_sha256": blind_meta.get("inputs_sha256"),
         },
         "cbor_framing_space_64_study": {
             "total_variants": cbor64_rep.get("total_variants", 64),

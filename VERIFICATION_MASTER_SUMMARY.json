@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0",
+  "version": "3.0.0",
   "target_specification": "draft-fassbender-scitt-time-anchor-08",
   "profiles": [
     "draft08",
@@ -10,13 +10,19 @@
     "rust-safe-no-unsafe",
     "wasm32-unknown-unknown-zero-imports"
   ],
-  "wasm_binary_bytes": 110888,
-  "wasm_sha256": "6949bfe57d3cb17f5b213b884045604b4cfae7403328044169a92dcddf10688d",
+  "wasm_binary_bytes": 176562,
+  "wasm_sha256": "1f48ee8ee5c5f75bc4ce9bb9c9a53e253b3544593780476ca520bb4365ee818a",
   "appendix_d_conformance": {
-    "total_cases": 131,
-    "passed": 131,
+    "total_cases": 148,
+    "passed": 148,
     "py_rust_divergences": 0,
     "triple_engine_divergences": 0
+  },
+  "blind_salted_commitment_pack": {
+    "vector_count": 24,
+    "matched": 24,
+    "triple_engine_divergences": 0,
+    "inputs_sha256": "09500231f9120f73dcf657d9fe7bb6ba831878cf41675f6c2949fb7ac9814d12"
   },
   "cbor_framing_space_64_study": {
     "total_variants": 64,
@@ -45,5 +51,5 @@
     "wasm_steady_state_heap_delta_bytes": 0
   },
   "draft09_patch_dry_run_clean": true,
-  "elapsed_seconds": 1.8
+  "elapsed_seconds": 7.71
 }

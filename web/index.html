@@ -5,22 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="darkreader-lock">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'self'">
-  <title>SCITT Time-Anchor v2.0.0 — Offline WASM Verifier Lab</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>SCITT Time-Anchor v3.0.0 — Offline WASM Verifier Lab</title>
   <meta name="description" content="Offline RFC Reference Verification Instrument for draft-fassbender-scitt-time-anchor-08 and strict consensus profile (Python 3, Rust, WebAssembly).">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="SCITT Time-Anchor v2.0.0 — Offline WASM Verifier Lab">
-  <meta property="og:description" content="Offline RFC Reference Verification Instrument: deterministic COSE and OTS proof engine with 131/131 conformance, 11/11 Z3 formal proofs, 64-variant CBOR framing study, and 100,000 mutation fuzz vectors.">
-  <meta property="og:image" content="./assets/scitt-time-anchor-v2-og.png">
+  <meta property="og:title" content="SCITT Time-Anchor v3.0.0 — Offline WASM Verifier Lab">
+  <meta property="og:description" content="Offline RFC Reference Verification Instrument: deterministic COSE and OTS proof engine with 100% conformance, 11/11 Z3 formal proofs, 64-variant CBOR framing study, and 100,000 mutation fuzz vectors.">
+  <meta property="og:image" content="./assets/scitt-time-anchor-v3-og.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
-  <meta property="og:image:alt" content="SCITT Time-Anchor v2.0.0 offline RFC verification instrument showing 131/131 conformance, 11/11 Z3 formal proofs, 100,000 fuzz vectors, 64-variant CBOR framing study, and S0..S11 PASS pipeline trace">
+  <meta property="og:image:alt" content="SCITT Time-Anchor v3.0.0 offline RFC verification instrument showing 148/148 conformance, 11/11 Z3 formal proofs, 24/24 blind salted-commitment vectors, 100,000 fuzz vectors, 64-variant CBOR framing study, and S0..S11 PASS pipeline trace">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="SCITT Time-Anchor v2.0.0 — Offline WASM Verifier Lab">
-  <meta name="twitter:description" content="Offline RFC Reference Verification Instrument for draft-fassbender-scitt-time-anchor-08 + strict profile (110.9 KB WASM, 0 external calls).">
-  <meta name="twitter:image" content="./assets/scitt-time-anchor-v2-og.png">
-  <meta name="twitter:image:alt" content="SCITT Time-Anchor v2.0.0 offline verification summary and S0..S11 receipt pipeline trace">
+  <meta name="twitter:title" content="SCITT Time-Anchor v3.0.0 — Offline WASM Verifier Lab">
+  <meta name="twitter:description" content="Offline RFC Reference Verification Instrument for draft-fassbender-scitt-time-anchor-08 + strict profile (offline zero-import WASM, 0 external calls).">
+  <meta name="twitter:image" content="./assets/scitt-time-anchor-v3-og.png">
+  <meta name="twitter:image:alt" content="SCITT Time-Anchor v3.0.0 offline verification summary and S0..S11 receipt pipeline trace">
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
   <link rel="stylesheet" href="./styles.css">
   <script src="./theme.js"></script>
@@ -32,7 +32,7 @@
         <div class="brand-block">
           <div class="title-row">
             <h1 class="site-title">SCITT Time-Anchor Verifier Lab</h1>
-            <span class="version-tag mono notranslate" translate="no">v2.0.0</span>
+            <span class="version-tag mono notranslate" translate="no">v3.0.0</span>
           </div>
           <p class="site-subtitle">Clean-room offline WebAssembly verifier for draft-fassbender-scitt-time-anchor-08 and strict consensus profile</p>
         </div>
@@ -40,7 +40,7 @@
       </div>
       <div class="runtime-bar" aria-label="WASM runtime telemetry">
         <span id="wasm-status-chip" class="meta-chip"><span id="wasm-status-dot" class="status-dot" aria-hidden="true"></span><span id="wasm-status-text">Initializing WASM</span></span>
-        <span class="meta-chip mono notranslate" id="wasm-size-chip" translate="no">110.9 KB WASM</span>
+        <span class="meta-chip mono notranslate" id="wasm-size-chip" translate="no">176.6 KB WASM</span>
         <span class="meta-chip meta-chip-accent mono notranslate" id="wasm-latency-chip" translate="no">Eval: 0.00 ms</span>
         <span class="meta-chip meta-chip-offline" id="wasm-offline-chip">Zero External Requests (100% Offline WASM)</span>
         <span class="meta-chip mono notranslate" translate="no">#![forbid(unsafe_code)]</span>
@@ -65,7 +65,7 @@
           <span class="control-label">Verification Profile</span>
           <div class="mode-segmented" role="group" aria-label="Verification profile selector">
             <button type="button" id="mode-btn-draft08" class="mode-btn notranslate" data-mode="draft08" aria-pressed="false" translate="no">Mode: draft08</button>
-            <button type="button" id="mode-btn-strict" class="mode-btn is-selected notranslate" data-mode="strict" aria-pressed="true" translate="no">Mode: strict (v2.0)</button>
+            <button type="button" id="mode-btn-strict" class="mode-btn is-selected notranslate" data-mode="strict" aria-pressed="true" translate="no">Mode: strict (v3.0)</button>
           </div>
         </div>
         <div class="explorer-control-box">
@@ -74,7 +74,7 @@
             <span>Simulate unvalidated explorer header only (Appendix D.7 Route 4)</span>
           </label>
           <p id="explorer-toggle-note" class="toggle-note">
-            Drops the PoW-validated header chain and feeds candidate bytes tagged public_explorer so Step 7b yields unverifiable.
+            Drops the PoW-validated header chain and feeds candidate bytes tagged public_explorer so Step 7b/8 yields unverifiable.
           </p>
         </div>
       </div>
@@ -82,7 +82,7 @@
       <div class="preset-section">
         <div class="section-bar">
           <h2 class="section-heading">Interactive Verification Presets (Live In-Browser WASM)</h2>
-          <span class="section-caption">9 conformance and adversarial presets covering Slide 4 consensus, RFC 8259 JSONL, CBOR/COSE, and OTS wire bounds</span>
+          <span class="section-caption">9 conformance and adversarial presets covering Bitcoin Mainnet consensus ceilings, RFC 8259 JSONL, CBOR/COSE, and OTS wire bounds</span>
         </div>
         <div id="preset-grid" class="preset-grid"></div>
       </div>
@@ -92,7 +92,7 @@
         <div class="avb-header">
           <div class="avb-title-group">
             <div class="avb-kicker-row">
-              <span id="avb-mode-pill" class="mode-pill mono notranslate" translate="no">strict (v2.0)</span>
+              <span id="avb-mode-pill" class="mode-pill mono notranslate" translate="no">strict (v3.0)</span>
               <span id="brief-cite" class="brief-cite"></span>
             </div>
             <h2 id="brief-title" class="brief-title">Loading preset</h2>
@@ -129,7 +129,7 @@
 
         <article class="verdict-card is-active-mode" id="card-strict">
           <div class="verdict-card-head">
-            <h3 class="verdict-engine-name">Hardened Profile (strict v2.0)</h3>
+            <h3 class="verdict-engine-name">Hardened Profile (strict v3.0)</h3>
             <span id="badge-strict" class="outcome-badge outcome-neutral notranslate" translate="no">pending</span>
           </div>
           <div id="kv-strict" class="kv-list notranslate" translate="no"></div>
@@ -290,7 +290,7 @@
   </main>
 
   <footer class="site-footer">
-    <span>SCITT Time-Anchor v2.0.0 — Clean-Room Triple-Engine Verifier (Apache-2.0)</span>
+    <span>SCITT Time-Anchor v3.0.0 — Clean-Room Triple-Engine Verifier (Apache-2.0)</span>
     <span class="mono notranslate" id="footer-sha256" translate="no"></span>
   </footer>
 

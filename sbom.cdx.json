@@ -1,20 +1,21 @@
 {
   "bomFormat": "CycloneDX",
-  "specVersion": "1.5",
+  "specVersion": "1.6",
   "serialNumber": "urn:uuid:7c4b9e31-8d24-4f6a-a1e9-3b60d2f854c2",
-  "version": 1,
+  "version": 2,
   "metadata": {
-    "timestamp": "2026-11-27T00:00:00Z",
+    "timestamp": "2026-11-29T00:00:00Z",
     "authors": [
       {
-        "name": "Shady Ismail"
+        "name": "Shady Ismail",
+        "email": "audit@titancapitalforensics.com"
       }
     ],
     "component": {
       "type": "application",
-      "bom-ref": "scitt-time-anchor@2.0.0",
+      "bom-ref": "scitt-time-anchor@3.0.0",
       "name": "scitt-time-anchor",
-      "version": "2.0.0",
+      "version": "3.0.0",
       "description": "Clean-room zero-dependency Python 3, safe Rust (#![forbid(unsafe_code)]), and zero-import WebAssembly reference verifier for draft-fassbender-scitt-time-anchor-08 and hardened strict profile.",
       "licenses": [
         {
@@ -31,6 +32,10 @@
         {
           "type": "website",
           "url": "https://shady-ismail-titan.github.io/scitt-time-anchor-ietf127/"
+        },
+        {
+          "type": "issue-tracker",
+          "url": "https://github.com/shady-ismail-titan/scitt-time-anchor-ietf127/issues"
         }
       ]
     }
@@ -38,10 +43,10 @@
   "components": [
     {
       "type": "library",
-      "bom-ref": "pkg:pypi/scitt-time-anchor@2.0.0",
+      "bom-ref": "pkg:pypi/scitt-time-anchor@3.0.0",
       "name": "scitt-time-anchor",
-      "version": "2.0.0",
-      "purl": "pkg:pypi/scitt-time-anchor@2.0.0",
+      "version": "3.0.0",
+      "purl": "pkg:pypi/scitt-time-anchor@3.0.0",
       "scope": "required",
       "description": "Zero-dependency Python 3 (>= 3.10) standard-library reference verifier and CLI.",
       "licenses": [
@@ -64,10 +69,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:cargo/scitt_time_anchor_rs@2.0.0",
+      "bom-ref": "pkg:cargo/scitt_time_anchor_rs@3.0.0",
       "name": "scitt_time_anchor_rs",
-      "version": "2.0.0",
-      "purl": "pkg:cargo/scitt_time_anchor_rs@2.0.0",
+      "version": "3.0.0",
+      "purl": "pkg:cargo/scitt_time_anchor_rs@3.0.0",
       "scope": "required",
       "description": "Zero-dependency safe Rust (#![forbid(unsafe_code)]) verifier library and CLI.",
       "licenses": [
@@ -90,12 +95,18 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:generic/scitt_time_anchor_wasm@2.0.0",
+      "bom-ref": "pkg:generic/scitt_time_anchor_wasm@3.0.0",
       "name": "scitt_time_anchor_wasm",
-      "version": "2.0.0",
-      "purl": "pkg:generic/scitt_time_anchor_wasm@2.0.0",
+      "version": "3.0.0",
+      "purl": "pkg:generic/scitt_time_anchor_wasm@3.0.0",
       "scope": "required",
       "description": "Zero-import offline wasm32-unknown-unknown C-ABI export shim over scitt_time_anchor_rs.",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1f48ee8ee5c5f75bc4ce9bb9c9a53e253b3544593780476ca520bb4365ee818a"
+        }
+      ],
       "licenses": [
         {
           "license": {
@@ -115,6 +126,10 @@
         {
           "name": "scitt:wasm-host-imports",
           "value": "0"
+        },
+        {
+          "name": "scitt:binary-bytes",
+          "value": "176562"
         }
       ]
     }

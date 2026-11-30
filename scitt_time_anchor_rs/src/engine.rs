@@ -159,6 +159,14 @@ pub fn select_best_fork_from_json(
 }
 
 pub fn evaluate_line(line: &str, default_mode: VerifierMode) -> String {
+    evaluate_line_with_policy(line, default_mode, false)
+}
+
+pub fn evaluate_line_with_policy(
+    line: &str,
+    default_mode: VerifierMode,
+    lock_mode: bool,
+) -> String {
     if line.len() > MAX_JSON_LINE_BYTES {
         return "{\"error\": \"bad_json\"}".to_string();
     }
@@ -173,19 +181,28 @@ pub fn evaluate_line(line: &str, default_mode: VerifierMode) -> String {
         .unwrap_or("unknown")
         .to_string();
 
-    let mode = match map.get("mode").and_then(|v| v.as_str()) {
-        Some(ms) => match VerifierMode::from_str_name(ms) {
+    let mode = match map.get("mode") {
+        None | Some(JsonVal::Null) => default_mode,
+        Some(JsonVal::Str(ms)) => match VerifierMode::from_str_name(ms) {
             Some(m) => m,
             None => return format_result_json(&case_id, &invalid_step0(default_mode)),
         },
-        None => default_mode,
+        _ => return format_result_json(&case_id, &invalid_step0(default_mode)),
     };
+    if lock_mode && mode != default_mode {
+        return format_result_json(&case_id, &invalid_step0(default_mode));
+    }
     let strict = mode == VerifierMode::Strict;
 
-    let input_mode = map
-        .get("input_mode")
-        .and_then(|v| v.as_str())
-        .unwrap_or("raw");
+    let input_mode = match map.get("input_mode") {
+        None | Some(JsonVal::Null) => "raw",
+        Some(JsonVal::Str(s))
+            if s == "raw" || s == "cose_sign1" || s == "scitt_ots_ctt" =>
+        {
+            s.as_str()
+        }
+        _ => return format_result_json(&case_id, &invalid_step0(mode)),
+    };
 
     let artifact_opt: Option<Vec<u8>> = if input_mode == "cose_sign1" {
         let b64 = match map.get("cose_sign1_b64").and_then(|v| v.as_str()) {
@@ -229,10 +246,11 @@ pub fn evaluate_line(line: &str, default_mode: VerifierMode) -> String {
             },
             _ => return format_result_json(&case_id, &invalid_step0(mode)),
         };
-        let req_rcpt = map
-            .get("require_receipt")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(strict);
+        let req_rcpt = match map.get("require_receipt") {
+            None | Some(JsonVal::Null) => strict,
+            Some(JsonVal::Bool(b)) => *b,
+            _ => return format_result_json(&case_id, &invalid_step0(mode)),
+        };
         match compute_scitt_ots_tbs_bytes(
             &stmt,
             rcpt_vec.as_deref(),
@@ -271,7 +289,7 @@ pub fn evaluate_line(line: &str, default_mode: VerifierMode) -> String {
                 bitcoin_block_height: parsed_pb.bitcoin_block_height,
             }
         }
-        _ => {
+        None | Some(JsonVal::Null) => {
             let ots_b64 = match map.get("ots_b64").and_then(|v| v.as_str()) {
                 Some(s) => s,
                 None => return format_result_json(&case_id, &invalid_step0(mode)),
@@ -291,6 +309,7 @@ pub fn evaluate_line(line: &str, default_mode: VerifierMode) -> String {
                 bitcoin_block_height: None,
             }
         }
+        _ => return format_result_json(&case_id, &invalid_step0(mode)),
     };
 
     let validated_chain: Option<ValidatedHeaderChain> =
@@ -304,12 +323,14 @@ pub fn evaluate_line(line: &str, default_mode: VerifierMode) -> String {
 
     let candidate_store: Option<CandidateHeaderStore> = match map.get("candidate_store") {
         Some(JsonVal::Obj(cs_obj)) => {
-            let src_str = cs_obj
-                .get("source")
-                .and_then(|v| v.as_str())
-                .unwrap_or("validated_node");
-            let source =
-                HeaderSource::from_str_name(src_str).unwrap_or(HeaderSource::PublicExplorer);
+            let source = match cs_obj.get("source") {
+                None | Some(JsonVal::Null) => HeaderSource::ValidatedNode,
+                Some(JsonVal::Str(src_str)) => match HeaderSource::from_str_name(src_str) {
+                    Some(s) => s,
+                    None => return format_result_json(&case_id, &invalid_step0(mode)),
+                },
+                _ => return format_result_json(&case_id, &invalid_step0(mode)),
+            };
             let h_obj = match cs_obj.get("headers_hex").and_then(|v| v.as_obj()) {
                 Some(o) => o,
                 None => return format_result_json(&case_id, &invalid_step0(mode)),
@@ -326,18 +347,26 @@ pub fn evaluate_line(line: &str, default_mode: VerifierMode) -> String {
         _ => None,
     };
 
-    let min_conf = map
-        .get("min_confirmations")
-        .and_then(|v| v.as_i64())
-        .and_then(|n| u64::try_from(n).ok())
-        .unwrap_or(MIN_CONFIRMATIONS);
+    let min_conf = match map.get("min_confirmations") {
+        None | Some(JsonVal::Null) => MIN_CONFIRMATIONS,
+        Some(JsonVal::Num(n)) => match u64::try_from(*n) {
+            Ok(v) => v,
+            Err(_) => return format_result_json(&case_id, &invalid_step0(mode)),
+        },
+        _ => return format_result_json(&case_id, &invalid_step0(mode)),
+    };
 
-    let expected_ledger_id = map.get("expected_ledger_id").and_then(|v| v.as_str());
+    let expected_ledger_id = match map.get("expected_ledger_id") {
+        None | Some(JsonVal::Null) => None,
+        Some(JsonVal::Str(s)) => Some(s.as_str()),
+        _ => return format_result_json(&case_id, &invalid_step0(mode)),
+    };
     // Default false on all v1 verifiers to preserve 100% wild OpenTimestamps compatibility.
-    let require_rfc6962 = map
-        .get("require_rfc6962_batch")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    let require_rfc6962 = match map.get("require_rfc6962_batch") {
+        None | Some(JsonVal::Null) => false,
+        Some(JsonVal::Bool(b)) => *b,
+        _ => return format_result_json(&case_id, &invalid_step0(mode)),
+    };
 
     let res = verify_anchor(
         artifact_opt.as_deref(),

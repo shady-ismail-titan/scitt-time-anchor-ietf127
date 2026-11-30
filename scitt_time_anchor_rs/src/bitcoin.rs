@@ -2,7 +2,7 @@
 //! chainwork calculator, BIP-113 Median-Time-Past enforcement, and Forward-MTP calculator.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::sha256::{decode_hex, hex_lower, sha256};
 
@@ -12,6 +12,8 @@ pub const BITCOIN_MAINNET_GENESIS_HEX: &str =
 /// Mainnet activation height of BIP-113 (CSV soft-fork: block 419,328).
 pub const BITCOIN_MAINNET_BIP113_HEIGHT: u64 = 419_328;
 pub const BITCOIN_MAINNET_POW_LIMIT_NBITS: u32 = 0x1d00_ffff;
+/// Empirical post-height-419,328 Mainnet difficulty policy floor (`0x181fffff`, tighter than every
+/// Mainnet block since BIP-113 activation in 2016; policy floor, not a BIP-113 consensus rule).
 pub const BITCOIN_MAINNET_POST_BIP113_MAX_NBITS: u32 = 0x181f_ffff;
 pub const BITCOIN_RETARGET_INTERVAL: u64 = 2016;
 pub const BITCOIN_TARGET_TIMESPAN: u32 = 14 * 24 * 60 * 60;
@@ -505,6 +507,7 @@ impl ValidatedHeaderChain {
 
         let mut slices: Vec<Vec<u64>> = Vec::new();
         let mut cur_slice: Vec<u64> = Vec::new();
+        let mut seen_block_hashes: BTreeSet<[u8; 32]> = BTreeSet::new();
         let is_mainnet = opts.ledger_id == BITCOIN_MAINNET_GENESIS_HEX;
         let pow_limit = mainnet_pow_limit();
         let post_bip113_max_target = mainnet_post_bip113_max_target();
@@ -522,6 +525,11 @@ impl ValidatedHeaderChain {
             let parsed = BitcoinHeader::parse(&raw)?;
             if opts.verify_pow_and_links {
                 if !parsed.check_pow() {
+                    return None;
+                }
+                // Reject replaying an identical mined block header at multiple heights
+                // (prevents sparse-slice work inflation against `min_chainwork`).
+                if !seen_block_hashes.insert(parsed.block_hash_internal) {
                     return None;
                 }
                 if is_mainnet {
@@ -548,7 +556,7 @@ impl ValidatedHeaderChain {
                     if opts.enforce_retarget_4x_bound {
                         let prev_t = prev_hdr.target()?;
                         if (h % BITCOIN_RETARGET_INTERVAL) != 0 {
-                            if cur_t != prev_t {
+                            if parsed.nbits != prev_hdr.nbits {
                                 return None;
                             }
                         } else {
@@ -593,22 +601,21 @@ impl ValidatedHeaderChain {
                         }
                     }
                 }
-                // Enforce BIP-113 (nTime > median of preceding 11 blocks) whenever the 11 preceding
-                // blocks are present and height >= CSV activation (419,328 on Bitcoin Mainnet).
-                let bip113_active = opts.ledger_id != BITCOIN_MAINNET_GENESIS_HEX
-                    || h >= BITCOIN_MAINNET_BIP113_HEIGHT;
-                if bip113_active && cur_slice.len() >= 11 {
-                    if let Some(start) = h.checked_sub(11) {
-                        let mut prev_times = Vec::with_capacity(11);
-                        for off in 0..11u64 {
+                // Bitcoin Core GetMedianTimePast consensus rule (enforced since Block 1 over
+                // the preceding min(h, 11) ancestors, selecting upper-middle times[len / 2]).
+                let mtp_n = h.min(11) as usize;
+                if mtp_n > 0 && cur_slice.len() >= mtp_n {
+                    if let Some(start) = h.checked_sub(mtp_n as u64) {
+                        let mut prev_times = Vec::with_capacity(mtp_n);
+                        for off in 0..(mtp_n as u64) {
                             let ph = start + off;
                             if let Some(phdr) = validated.get(&ph) {
                                 prev_times.push(phdr.ntime);
                             }
                         }
-                        if prev_times.len() == 11 {
+                        if prev_times.len() == mtp_n {
                             prev_times.sort_unstable();
-                            if parsed.ntime <= prev_times[5] {
+                            if parsed.ntime <= prev_times[prev_times.len() / 2] {
                                 return None;
                             }
                         }

@@ -19,7 +19,7 @@ BITCOIN_MAINNET_GENESIS_HEX = (
 BITCOIN_MAINNET_BIP113_HEIGHT = 419_328
 # Bitcoin Mainnet consensus PoW ceiling (difficulty 1: nBits = 0x1d00ffff)
 BITCOIN_MAINNET_POW_LIMIT_NBITS = 0x1D00FFFF
-# Post-CSV/BIP-113 Mainnet maximum target ceiling (nBits = 0x181fffff, difficulty ~8.4M vs >209B at block 419,328)
+# Empirical post-height-419,328 Mainnet difficulty policy floor (nBits = 0x181fffff, difficulty ~8.4M vs >209B at block 419,328; not a BIP-113 consensus rule)
 BITCOIN_MAINNET_POST_BIP113_MAX_NBITS = 0x181FFFFF
 BITCOIN_RETARGET_INTERVAL = 2016
 BITCOIN_TARGET_TIMESPAN = 14 * 24 * 60 * 60  # 1,209,600 seconds
@@ -206,9 +206,11 @@ class CandidateHeaderStore:
     ) -> None:
         self._headers: Dict[int, bytes] = {}
         for h, raw in headers_by_height.items():
+            if isinstance(h, bool) or not isinstance(h, int) or h < 0 or h > (1 << 64) - 1:
+                raise ValueError(f"Invalid block height {h!r}; must be 0 <= height <= u64::MAX")
             if len(raw) != 80:
                 raise ValueError(f"Header at height {h} must be exactly 80 bytes")
-            self._headers[int(h)] = raw
+            self._headers[h] = raw
         self.source = source
 
     def fetch_block_header_by_height(self, height: int) -> Optional[bytes]:
@@ -242,9 +244,21 @@ class ValidatedHeaderChain:
             self.tip_height: Optional[int] = None
             return
 
+        for h_key in headers_by_height.keys():
+            if (
+                isinstance(h_key, bool)
+                or not isinstance(h_key, int)
+                or h_key < 0
+                or h_key > (1 << 64) - 1
+            ):
+                raise ValueError(
+                    f"Invalid block height {h_key!r}; must be 0 <= height <= u64::MAX"
+                )
+
         sorted_heights = sorted(headers_by_height.keys())
         slices: List[List[int]] = []
         cur_slice: List[int] = []
+        seen_block_hashes: set[bytes] = set()
         is_mainnet = ledger_id == BITCOIN_MAINNET_GENESIS_HEX
 
         for h in sorted_heights:
@@ -262,6 +276,13 @@ class ValidatedHeaderChain:
             if verify_pow_and_links:
                 if not parsed.check_pow():
                     raise ValueError(f"Invalid PoW at height {h}")
+                # Reject replaying an identical mined block header at multiple heights
+                # (prevents sparse-slice work inflation against `min_chainwork`).
+                if parsed.block_hash_internal in seen_block_hashes:
+                    raise ValueError(
+                        f"Duplicate block header hash replayed at height {h}"
+                    )
+                seen_block_hashes.add(parsed.block_hash_internal)
                 if is_mainnet:
                     expected_cp = BITCOIN_MAINNET_CHECKPOINTS.get(h)
                     if expected_cp is not None and parsed.block_hash_display != expected_cp:
@@ -292,8 +313,10 @@ class ValidatedHeaderChain:
                         if prev_t is None:
                             raise ValueError("Invalid target during retarget check")
                         if (h % BITCOIN_RETARGET_INTERVAL) != 0:
-                            if cur_t != prev_t:
-                                raise ValueError(f"Mid-epoch difficulty mutation at {h}")
+                            if parsed.nbits != prev_hdr.nbits:
+                                raise ValueError(
+                                    f"Mid-epoch nBits mutation at {h}: {parsed.nbits:#x} != {prev_hdr.nbits:#x}"
+                                )
                         else:
                             upper_t = min(
                                 BITCOIN_MAINNET_POW_LIMIT if (enforce_consensus_targets and is_mainnet) else UINT256_MAX,
@@ -317,16 +340,19 @@ class ValidatedHeaderChain:
                                         raise ValueError(
                                             f"Retarget nBits mismatch at {h}: got {parsed.nbits:#x}, expected {expected_nbits:#x}"
                                         )
-                bip113_active = (
-                    ledger_id != BITCOIN_MAINNET_GENESIS_HEX
-                    or h >= BITCOIN_MAINNET_BIP113_HEIGHT
-                )
-                if bip113_active and len(cur_slice) >= 11 and h >= 11:
-                    prev_times = sorted(
-                        self._validated[h - 11 + off].ntime for off in range(11)
-                    )
-                    if parsed.ntime <= prev_times[5]:
-                        raise ValueError(f"BIP-113 nTime violation at height {h}")
+                # Bitcoin Core GetMedianTimePast consensus rule (enforced since Block 1 over
+                # the preceding min(h, 11) ancestors, selecting upper-middle times[len // 2]).
+                mtp_n = min(h, 11)
+                if mtp_n > 0 and len(cur_slice) >= mtp_n:
+                    prev_times = [
+                        hdr.ntime
+                        for off in range(mtp_n)
+                        if (hdr := self._validated.get(h - mtp_n + off)) is not None
+                    ]
+                    if len(prev_times) == mtp_n:
+                        prev_times.sort()
+                        if parsed.ntime <= prev_times[len(prev_times) // 2]:
+                            raise ValueError(f"Header MTP nTime violation at height {h}")
 
             self._validated[h] = parsed
             self.total_chainwork = min(UINT256_MAX, self.total_chainwork + parsed.work())
@@ -370,6 +396,12 @@ class ValidatedHeaderChain:
                     h_val = int(k)
                     if h_val > (1 << 64) - 1:
                         raise ValueError("Height exceeds u64::MAX")
+                    if (
+                        not isinstance(v, str)
+                        or len(v) != 160
+                        or not all(ch in "0123456789abcdefABCDEF" for ch in v)
+                    ):
+                        raise ValueError("Header hex must be exactly 160 strict hex chars")
                     h_map[h_val] = bytes.fromhex(v)
                 min_cw = 0
                 if strict:

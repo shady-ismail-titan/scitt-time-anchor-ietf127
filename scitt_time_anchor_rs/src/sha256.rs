@@ -144,7 +144,12 @@ fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
+pub const MAX_BASE64_INPUT_BYTES: usize = 8_388_608;
+
 pub fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    if input.len() > MAX_BASE64_INPUT_BYTES {
+        return None;
+    }
     let mut clean = Vec::with_capacity(input.len());
     for &b in input.as_bytes() {
         if !matches!(b, b' ' | b'\t' | b'\r' | b'\n') {

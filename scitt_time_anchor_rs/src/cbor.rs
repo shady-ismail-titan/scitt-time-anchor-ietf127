@@ -299,8 +299,8 @@ pub fn parse_cose_sign1_statement(
             return None;
         }
         match prot_val {
-            // RFC 9052 Section 3: an empty protected header map MUST be encoded as zero-length bstr (b""),
-            // never as the 1-byte empty CBOR map b"\xa0".
+            // Strict deterministic-encoding policy enforcing RFC 9052 Section 3's canonical zero-length b""
+            // for an empty protected header map (RFC 9052 §3 specifies SHOULD for senders; strict mode rejects b"\xa0").
             CborValue::Map(m) if !m.is_empty() => {}
             _ => return None,
         }
@@ -356,7 +356,10 @@ pub fn extract_embedded_receipts(stmt: &CoseSign1Statement, strict: bool) -> Opt
 }
 
 /// Build deterministic CBOR commitment aligned with RFC 9921 §3.1.1 (`bstr`-wrapped `signature`),
-/// `protected` header, `SHA-256(payload)`, and all RFC 9942 receipts in `header 394` (`[ + COSE_Receipt ]`).
+/// `protected` header, `SHA-256(payload)`, and RFC 9942 receipts in `header 394` (`[ + COSE_Receipt ]`).
+/// When `receipt_bytes` is explicitly supplied, it replaces embedded receipts in the commitment;
+/// in `strict=true`, any present embedded header `394`/`"scitt_receipt"` is still structurally
+/// validated first so malformed embedded receipt headers always fail closed.
 /// Never emits `0xf6` (`null`) or unallocated IANA URNs.
 pub fn compute_scitt_ots_tbs_bytes(
     stmt: &CoseSign1Statement,
@@ -369,16 +372,24 @@ pub fn compute_scitt_ots_tbs_bytes(
         Some(p) => p,
         None => detached_payload?,
     };
+    let (v394, vstr) = find_unprotected_receipt_headers(stmt);
+    let has_embedded_hdr = v394.is_some() || vstr.is_some();
     if strict {
-        let (v394, vstr) = find_unprotected_receipt_headers(stmt);
         if v394.is_some() && vstr.is_some() {
+            return None;
+        }
+        if has_embedded_hdr && extract_embedded_receipts(stmt, true).is_none() {
             return None;
         }
     }
     let receipts_list: Vec<Vec<u8>> = match receipt_bytes {
         Some(rb) if !rb.is_empty() => vec![rb.to_vec()],
         Some(_) => return None,
-        None => extract_embedded_receipts(stmt, strict).unwrap_or_default(),
+        None => match extract_embedded_receipts(stmt, strict) {
+            Some(v) => v,
+            None if has_embedded_hdr => return None,
+            None => Vec::new(),
+        },
     };
     if require_receipt && receipts_list.is_empty() {
         return None;

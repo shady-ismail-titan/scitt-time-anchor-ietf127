@@ -1,6 +1,6 @@
 # Reproducibility & Artifact Evaluation Guide
 
-This document supports **ACM Artifact Evaluation** (*Artifacts Available*, *Artifacts Evaluated — Functional*, *Artifacts Evaluated — Reusable*) and provides a concise **Statement of Need** following Journal of Open Source Software (JOSS) standards for **SCITT Time-Anchor Triple-Engine Verifier (`v2.0.0`)**.
+This document supports **ACM Artifact Evaluation** (*Artifacts Available*, *Artifacts Evaluated — Functional*, *Artifacts Evaluated — Reusable*) and provides a concise **Statement of Need** following Journal of Open Source Software (JOSS) standards for **SCITT Time-Anchor Triple-Engine Verifier (`v3.0.0`)**.
 
 ---
 
@@ -8,7 +8,7 @@ This document supports **ACM Artifact Evaluation** (*Artifacts Available*, *Arti
 
 IETF Supply Chain Integrity, Transparency, and Trust (SCITT) specifications (`RFC 9921`, `RFC 9942`, `RFC 9943`) and `draft-fassbender-scitt-time-anchor-08` combine OpenTimestamps (`.ots`) binary Merkle proofs, Bitcoin 80-byte PoW block headers, and CBOR/COSE (`RFC 8949`, `RFC 9052`) envelopes. Empirical multi-vendor interoperability testing revealed critical cross-runtime parser divergences across existing libraries—including ECMAScript 32-bit LEB128 shift wrapping (`N9`), overlong varuint acceptance (`N10`), omitted file-hash opcode validation (`N11`), unbounded `OpHexlify` memory amplification (`N12`), `SetCompact` sign-bit masking (`N14`), trailing attestation slice acceptance (`N15`), recursive stack overflows (`V16`), and CBOR framing-space ambiguity (`draft-templeman-scitt-framing-space-01`).
 
-**SCITT Time-Anchor (`v2.0.0`)** addresses this gap by providing three independent, zero-dependency, clean-room verifiers (`Python 3`, `#![forbid(unsafe_code)]` `Rust`, and zero-import offline `WebAssembly`) engineered to produce bit-identical verdicts across both the backward-compatible `--mode draft08` baseline and the hardened `--mode strict` profile, backed by machine-checked Microsoft Z3 SMT invariants, a 64-variant CBOR framing-space empirical harness, `50,000`-vector differential testing, `100,000`-mutation fuzzing, and `120,000`-call single-instance WASM heap-stability verification.
+**SCITT Time-Anchor (`v3.0.0`)** addresses this gap by providing three independent, zero-dependency, clean-room verifiers (`Python 3`, `#![forbid(unsafe_code)]` `Rust`, and zero-import offline `WebAssembly`) engineered to produce bit-identical verdicts across both the backward-compatible `--mode draft08` baseline and the hardened `--mode strict` profile, backed by machine-checked Microsoft Z3 SMT invariants, a 64-variant CBOR framing-space empirical harness, `50,000`-vector differential testing, `100,000`-mutation fuzzing, and `120,000`-call single-instance WASM heap-stability verification.
 
 ---
 

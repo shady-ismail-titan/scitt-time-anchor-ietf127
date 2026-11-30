@@ -128,7 +128,8 @@ def verify_anchor(
     mismatched_count = 0
 
     for br_idx, branch in btc_branches:
-        assert branch.bitcoin_height is not None
+        if branch.bitcoin_height is None:
+            continue
         h = branch.bitcoin_height
         digest = all_digests[br_idx]
 
@@ -204,7 +205,7 @@ def verify_anchor(
                 confirmations=first_k,
                 mismatched_branches=mismatched_count,
             )
-        best_h, best_hdr, best_k = confirmed_candidates[0]
+        best_h, best_hdr, best_k = min(confirmed_candidates, key=lambda t: t[0])
     else:
         first_h, first_hdr = verified_headers[0]
         first_k = validated_chain.confirmations_on(first_h)

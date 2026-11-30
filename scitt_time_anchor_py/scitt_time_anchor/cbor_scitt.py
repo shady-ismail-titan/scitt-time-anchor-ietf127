@@ -313,8 +313,8 @@ def parse_cose_sign1_statement(
         if prot_res is None:
             return None
         prot_val, prot_end = prot_res
-        # RFC 9052 Section 3: an empty protected header map MUST be encoded as zero-length bstr (b""),
-        # never as the 1-byte empty CBOR map b"\xa0".
+        # Strict deterministic-encoding policy enforcing RFC 9052 Section 3's canonical zero-length b""
+        # for an empty protected header map (RFC 9052 §3 specifies SHOULD for senders; strict mode rejects b"\xa0").
         if prot_end != len(prot) or not isinstance(prot_val, dict) or len(prot_val) == 0:
             return None
     return CoseSign1Statement(
@@ -369,21 +369,34 @@ def compute_scitt_ots_tbs_bytes(
     strict: bool = False,
 ) -> Optional[bytes]:
     """Deterministic CBOR commitment aligned with RFC 9921 §3.1.1 (`bstr`-wrapped `signature`),
-    `protected` header, `SHA-256(payload)`, and all RFC 9942 receipts in `header 394` (`[ + COSE_Receipt ]`).
+    `protected` header, `SHA-256(payload)`, and RFC 9942 receipts in `header 394` (`[ + COSE_Receipt ]`).
+    When `receipt_bytes` is explicitly supplied, it replaces embedded receipts in the commitment;
+    in `strict=True`, any present embedded header `394`/`"scitt_receipt"` is still structurally
+    validated first so malformed embedded receipt headers always fail closed.
     Never emits `0xf6` (`null`) or unallocated IANA URNs.
     """
     eff_payload = stmt.payload if stmt.payload is not None else detached_payload
     if eff_payload is None:
         return None
-    if strict and _has_ambiguous_receipt_headers(stmt):
-        return None
+    has_embedded_hdr = (
+        SCITT_RECEIPTS_HEADER_LABEL in stmt.unprotected_hdr
+        or "scitt_receipt" in stmt.unprotected_hdr
+    )
+    if strict:
+        if _has_ambiguous_receipt_headers(stmt):
+            return None
+        if has_embedded_hdr and extract_embedded_receipts(stmt, strict=True) is None:
+            return None
 
     if receipt_bytes is not None:
         if len(receipt_bytes) == 0:
             return None
         receipts_list: List[bytes] = [receipt_bytes]
     else:
-        receipts_list = extract_embedded_receipts(stmt, strict=strict) or []
+        extracted = extract_embedded_receipts(stmt, strict=strict)
+        if has_embedded_hdr and extracted is None:
+            return None
+        receipts_list = extracted or []
 
     if require_receipt and not receipts_list:
         return None

@@ -108,6 +108,9 @@ impl<'a> JsonParser<'a> {
 
     fn parse_hex4(&mut self) -> Option<u32> {
         let hex_slice = self.b.get(self.pos..self.pos + 4)?;
+        if !hex_slice.iter().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
         let hex_str = core::str::from_utf8(hex_slice).ok()?;
         let code = u32::from_str_radix(hex_str, 16).ok()?;
         self.pos += 4;
@@ -306,6 +309,8 @@ pub fn escape_json_str(s: &str) -> String {
         match ch {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
+            '\x08' => out.push_str("\\b"),
+            '\x0c' => out.push_str("\\f"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),

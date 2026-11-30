@@ -5,8 +5,8 @@ message: >-
   using the metadata below.
 type: software
 title: "SCITT Time-Anchor Triple-Engine Verifier"
-version: "2.0.0"
-date-released: "2026-11-27"
+version: "3.0.0"
+date-released: "2026-11-29"
 license: Apache-2.0
 authors:
   - family-names: Ismail

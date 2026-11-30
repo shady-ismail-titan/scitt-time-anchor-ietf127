@@ -189,7 +189,7 @@ def main() -> None:
 
     by_id = {c["id"]: c for c in z3_vecs["witness_cases"]}
 
-    # Preset 2: Slide 4 Forged Trivial-Target Bitcoin Header Chain (`N17A`)
+    # Preset 2: Forged Trivial-Target Bitcoin Header Chain (`N17A`)
     n17a_draft = by_id["N17A_FORGED_EASY_MAINNET_CHAIN_DRAFT08"]
     n17a_strict = by_id["N17A_FORGED_EASY_MAINNET_CHAIN_STRICT"]
     ots_n17a = base64.b64decode(n17a_draft["ots_b64"])
@@ -301,18 +301,18 @@ def main() -> None:
             "id": "preset-1-d3-957289",
             "short_label": "1. Valid Appendix D Receipt",
             "title": "Valid Appendix D.5 Mainnet Block 957289 Receipt (draft08 & strict PASS)",
-            "section_cite": "Section 4.1 Steps 1–11, Slide 4 Consensus Targets & Appendix D.3 / D.5",
+            "section_cite": "Section 4.1 Steps 1–11, Mainnet Consensus Targets & Appendix D.3 / D.5",
             "summary": (
                 "Verifies the 1,877-byte Appendix D.5 Vector 1 against continuous PoW-validated Bitcoin Mainnet "
-                "headers 957278..957300 (post-BIP113 target nBits 0x17021a42 <= 0x181fffff). Confirms 12-block "
+                "headers 957278..957300 (nBits 0x17021a42 within empirical post-419,328 policy floor 0x181fffff). Confirms 12-block "
                 "finality (tip - H + 1), BIP-113 MTP 09:24:46Z (-122s vs printed D.3), and Forward-MTP(H+5) = 10:02:59Z."
             ),
             "wire_kind": "ots",
             "consensus_meta": {
-                "chain_label": "Bitcoin Mainnet (Post-BIP113)",
+                "chain_label": "Bitcoin Mainnet (Height >= 419,328)",
                 "nbits_hex": "0x17021a42",
                 "height_range": "957278..957300",
-                "ceiling_rule": "target <= post-BIP113 max (0x181fffff)",
+                "ceiling_rule": "target <= policy floor (0x181fffff)",
             },
             "ots_hex": v1_ots_raw.hex(),
             "upstream_js_note": "Decodes H = 957,289; browser-only OTS JS defaults to ignoreBitcoinNode: true",
@@ -342,12 +342,12 @@ def main() -> None:
         {
             "id": "preset-2-forged-easy-chain",
             "short_label": "2. Forged Trivial-Target Chain",
-            "title": "Slide 4 Forged Easy-Target Bitcoin Header Chain (nBits = 0x207fffff on Mainnet)",
-            "section_cite": "IETF 127 Slide 4 Consensus Target Enforcement (Vector N17A)",
+            "title": "Forged Easy-Target Bitcoin Header Chain (nBits = 0x207fffff on Mainnet)",
+            "section_cite": "Bitcoin Mainnet Consensus Target Enforcement (Vector N17A)",
             "summary": (
                 "Supplies a self-consistent 6-block forged header chain claiming Mainnet genesis ledger_id at trivial "
                 "difficulty nBits = 0x207fffff. Baseline draft08 accepts self-referential PoW (valid, Step 11); "
-                "strict (v2.0) enforces Bitcoin Mainnet powLimit (0x1d00ffff) and post-BIP113 target ceiling (0x181fffff), "
+                "strict (v3.0) enforces Bitcoin Mainnet powLimit (0x1d00ffff) plus an empirical post-419,328 difficulty policy floor (0x181fffff), "
                 "rejecting the forged chain so VALIDATE-HEADER-ON-CHAIN yields unverifiable at Step 8."
             ),
             "wire_kind": "ots",
@@ -371,7 +371,7 @@ def main() -> None:
             "summary": (
                 "Sends raw JSONL containing duplicate key \"mode\" ({\"id\":\"N19_DUP_KEY\",\"mode\":\"draft08\",\"mode\":\"strict\"}). "
                 "Standard parsers silently apply last-key-wins, creating split-brain profile selection across runtimes. "
-                "v2.0.0 rejects duplicate keys, floats, NaN, over-i64 ints, lone surrogates, and depth > 64 identically across "
+                "v3.0.0 rejects duplicate keys, floats, NaN, over-i64 ints, lone surrogates (including nested arrays), and depth > 64 identically across "
                 "Python, Rust, and WASM with deterministic {\"error\": \"bad_json\"}."
             ),
             "wire_kind": "jsonl",
@@ -414,7 +414,7 @@ def main() -> None:
             "summary": (
                 "Encodes COSE_Sign1 protected_hdr as a1 18 01 26 ({1: -7} using overlong 2-byte CBOR uint 18 01 instead of 01) "
                 "with a matching scitt_ots_ctt receipt proof. Baseline draft08 parses the header leniently (valid, Step 11); "
-                "strict (v2.0) enforces RFC 8949 deterministic CBOR on COSE protected headers and rejects at Step 0 (invalid)."
+                "strict (v3.0) enforces RFC 8949 deterministic CBOR on COSE protected headers and rejects at Step 0 (invalid)."
             ),
             "wire_kind": "cose",
             "consensus_meta": {
@@ -548,7 +548,7 @@ def main() -> None:
                 "chain_label": "Bitcoin Mainnet (Dual Calendar)",
                 "nbits_hex": "0x170217b7",
                 "height_range": "968577..968642",
-                "ceiling_rule": "target <= post-BIP113 max (0x181fffff)",
+                "ceiling_rule": "target <= policy floor (0x181fffff)",
             },
             "ots_hex": cc1_ots.hex(),
             "upstream_js_note": "Decodes both branches [968588, 968635]; requires local PoW header chain for Step 7b",
@@ -597,7 +597,7 @@ def main() -> None:
     assert evaluate_case(presets[3]["strict_req"])["outcome"] == "invalid"
 
     lab_data = b64_fields_to_hex({
-        "version": "2.0.0",
+        "version": "3.0.0",
         "spec_title": "Bitcoin-Anchored Temporal Proofs",
         "spec_id": "draft-fassbender-scitt-time-anchor-08",
         "wasm_meta": {
@@ -619,7 +619,7 @@ def main() -> None:
     })
 
     presets_js = (
-        "// Auto-generated verified dataset for the Offline WASM Byte-Ray Workbench (v2.0.0)\n"
+        "// Auto-generated verified dataset for the Offline WASM Byte-Ray Workbench (v3.0.0)\n"
         f"window.SCITT_LAB_DATA = {json.dumps(lab_data, separators=(',', ':'))};\n"
     )
 

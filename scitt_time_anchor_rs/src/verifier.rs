@@ -247,7 +247,9 @@ pub fn verify_anchor(
                 }
             }
         }
-        if confirmed.is_empty() {
+        if let Some(best) = confirmed.into_iter().min_by_key(|(h, _, _)| *h) {
+            best
+        } else {
             let first_h = verified_headers[0].0;
             let first_k = vc.confirmations_on(first_h);
             return VerificationResult {
@@ -264,7 +266,6 @@ pub fn verify_anchor(
                 mismatched_branches: mismatched_count,
             };
         }
-        confirmed.remove(0)
     } else {
         let (first_h, ref first_hdr) = verified_headers[0];
         match vc.confirmations_on(first_h) {

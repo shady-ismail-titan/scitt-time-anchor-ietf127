@@ -8,14 +8,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: publish-pypi-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  build-and-publish-pypi:
-    name: Build, Forensics-Check & Publish scitt-time-anchor to PyPI
+  build-and-verify:
+    name: Build, Verify Checksums & Forensics-Check sdist + wheel
     runs-on: ubuntu-latest
-    environment: pypi
     permissions:
-      id-token: write
-      attestations: write
+      contents: read
+    outputs:
+      dist_hashes: ${{ steps.record_hashes.outputs.dist_hashes }}
 
     steps:
       - name: Checkout repository
@@ -28,10 +32,26 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Verify cross-manifest version parity and build sdist + wheel
+      - name: Verify tracked checksums and release tag-to-manifest version parity
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          python3 - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+          pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          pkg_ver = pyproject["project"]["version"]
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          event = os.environ.get("GITHUB_EVENT_NAME", "")
+          if event == "release" and ref_name:
+              expected = f"v{pkg_ver}"
+              assert ref_name == expected, f"Release tag {ref_name!r} != pyproject.toml {expected!r}"
+          print(f"Verified package version {pkg_ver} (event={event}, ref={ref_name})")
+          PY
+
+      - name: Build sdist + wheel with pinned tooling
         run: |
           export SOURCE_DATE_EPOCH=1795737600
-          python3 -m pip install --no-cache-dir build twine
+          python3 -m pip install --no-cache-dir "build==1.2.2.post1" "twine==6.1.0"
           python3 -m build --outdir dist
           python3 -m twine check --strict dist/*
 
@@ -45,8 +65,19 @@ jobs:
               b"/Users/",
               b"/home/",
               b"gh" + b"p_",
+              b"github_" + b"pat_",
+              b"gh" + b"o_",
+              b"gh" + b"u_",
+              b"gh" + b"s_",
+              b"gh" + b"r_",
               b"AK" + b"IA",
               b"BEGIN PRIVATE " + b"KEY",
+              b"BEGIN RSA PRIVATE " + b"KEY",
+              b"BEGIN EC PRIVATE " + b"KEY",
+              b"BEGIN ENCRYPTED PRIVATE " + b"KEY",
+              b"BEGIN OPENSSH PRIVATE " + b"KEY",
+              b"BEGIN DSA PRIVATE " + b"KEY",
+              b"BEGIN PGP PRIVATE KEY " + b"BLOCK",
           ]
           forbidden_ci = [b"sci" + b"verify"]
 
@@ -59,16 +90,93 @@ jobs:
 
           for whl in sorted(Path("dist").glob("*.whl")):
               with zipfile.ZipFile(whl) as zf:
-                  for name in zf.namelist():
-                      scan(f"{whl.name}:{name}", zf.read(name))
+                  seen_names = set()
+                  for info in zf.infolist():
+                      assert info.filename not in seen_names, (
+                          f"Duplicate ZIP member {info.filename!r} in {whl.name}"
+                      )
+                      assert not info.filename.startswith("/") and ".." not in Path(info.filename).parts, (
+                          f"Unsafe ZIP member path {info.filename!r} in {whl.name}"
+                      )
+                      assert ((info.external_attr >> 16) & 0o170000) != 0o120000, (
+                          f"Unexpected symlink {info.filename!r} in {whl.name}"
+                      )
+                      seen_names.add(info.filename)
+                      scan(f"{whl.name}:{info.filename}", zf.read(info))
           for tgz in sorted(Path("dist").glob("*.tar.gz")):
               with tarfile.open(tgz, "r:gz") as tf:
+                  seen_tar = set()
                   for m in tf.getmembers():
+                      assert m.isfile() or m.isdir(), (
+                          f"Non-regular tar member {m.name!r} (type={m.type!r}) in {tgz.name}"
+                      )
+                      assert not m.name.startswith("/") and ".." not in Path(m.name).parts, (
+                          f"Unsafe tar member path {m.name!r} in {tgz.name}"
+                      )
+                      assert m.name not in seen_tar, (
+                          f"Duplicate tar member {m.name!r} in {tgz.name}"
+                      )
+                      seen_tar.add(m.name)
                       if m.isfile():
                           f = tf.extractfile(m)
                           if f is not None:
                               scan(f"{tgz.name}:{m.name}", f.read())
           print("PyPI sdist/wheel forensics gate passed cleanly.")
+          PY
+
+      - name: Record cryptographic dist manifest for cross-job verification
+        id: record_hashes
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          files = sorted(p for p in Path("dist").iterdir() if p.is_file())
+          assert len(files) == 2, f"Expected exactly 2 dist artifacts (sdist + wheel), found {[f.name for f in files]}"
+          manifest = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+          encoded = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"dist_hashes={encoded}\n")
+          print("Recorded dist manifest:", encoded)
+          PY
+
+      - name: Upload verified dist artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pypi-dist
+          path: dist/
+          retention-days: 1
+
+  publish-pypi:
+    name: Publish scitt-time-anchor to PyPI (Isolated OIDC Job)
+    needs: build-and-verify
+    if: github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Download verified dist artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pypi-dist
+          path: dist/
+
+      - name: Verify downloaded dist artifacts match build-and-verify SHA-256 manifest
+        env:
+          EXPECTED_DIST_HASHES: ${{ needs.build-and-verify.outputs.dist_hashes }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          expected = json.loads(os.environ["EXPECTED_DIST_HASHES"])
+          actual_files = sorted(p for p in Path("dist").iterdir() if p.is_file())
+          actual = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in actual_files}
+          assert len(expected) == 2 and actual == expected, (
+              f"Cross-job dist integrity mismatch: actual={actual} expected={expected}"
+          )
+          print("Verified cross-job SHA-256 integrity for all PyPI dist artifacts:", actual)
           PY
 
       - name: Publish to PyPI with PEP 740 / Sigstore Attestations

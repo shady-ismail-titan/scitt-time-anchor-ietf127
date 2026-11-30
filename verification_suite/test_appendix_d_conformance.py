@@ -1224,9 +1224,15 @@ def main() -> None:
         capture_output=True,
         check=True,
     )
-    py_n19_rows = [json.loads(l) for l in py_n19.stdout.strip().splitlines()]
-    rs_n19_rows = [json.loads(l) for l in rs_n19.stdout.strip().splitlines()]
-    wa_n19_rows = [json.loads(l) for l in wa_n19.stdout.strip().splitlines()]
+    py_raw_n19 = py_n19.stdout.strip().splitlines()
+    rs_raw_n19 = rs_n19.stdout.strip().splitlines()
+    wa_raw_n19 = wa_n19.stdout.strip().splitlines()
+    assert py_raw_n19 == rs_raw_n19 == wa_raw_n19, (
+        "Exact UTF-8/escape JSON serialization parity mismatch on N19/N21/N33"
+    )
+    py_n19_rows = [json.loads(l) for l in py_raw_n19]
+    rs_n19_rows = [json.loads(l) for l in rs_raw_n19]
+    wa_n19_rows = [json.loads(l) for l in wa_raw_n19]
     assert len(py_n19_rows) == len(rs_n19_rows) == len(wa_n19_rows) == len(n19_lines)
     for idx_j, (p_j, r_j, w_j) in enumerate(zip(py_n19_rows, rs_n19_rows, wa_n19_rows)):
         assert p_j == r_j == w_j, f"N19/N21/N33 JSON parity mismatch at {idx_j}: py={p_j} rs={r_j} wa={w_j}"
@@ -1236,6 +1242,211 @@ def main() -> None:
             assert p_j["id"] == "N19_UTF8_✓_😀" and p_j["outcome"] == "invalid"
         else:
             assert len(p_j["id"]) == 25000 and p_j["outcome"] == "invalid"
+
+    # N35-N39 (v3.0.0 Nuclear Audit Regression Suite):
+    # - N35: Lone UTF-16 surrogate nested inside JSON array -> bad_json across all 3 engines
+    # - N36: Non-ASCII UTF-8 + \b/\f control-char exact raw JSON byte parity across all 3 engines
+    # - N37: Present-but-malformed RFC 9942 header 394 with require_receipt=false fails closed (Step 0 invalid)
+    # - N38: Fail-closed JSONL schema validation (non-string mode, unknown input_mode, negative min_confirmations,
+    #        non-string proof_bundle_cbor_b64, unknown candidate_store.source)
+    # - N39: Rust CLI rejects unknown flags (--strict) and missing --mode operand with exit 2;
+    #        Python ValidatedHeaderChain rejects negative heights and whitespace hex
+    bad394_cose = (
+        b"\xd2\x84"
+        + cbor_encode(bytes([0xa1, 0x01, 0x26]))
+        + bytes([0xa1, 0x19, 0x01, 0x8a, 0x63, ord("b"), ord("a"), ord("d")])
+        + cbor_encode(b"payload")
+        + cbor_encode(b"\xaa" * 64)
+    )
+    bad394_b64 = base64.b64encode(bad394_cose).decode("ascii")
+    v3_lines = [
+        '{"id":"N35_SURR_ARR","extra":[["\\ud800"]],"ots_b64":"AA==","claimed_hash":"' + "00" * 32 + '"}',
+        '{"id":"N36_café_\\b\\f","ots_b64":"AA==","claimed_hash":"' + "00" * 32 + '"}',
+        json.dumps(
+            {
+                "id": "N37_BAD394_REQ_FALSE",
+                "mode": "draft08",
+                "input_mode": "scitt_ots_ctt",
+                "cose_sign1_b64": bad394_b64,
+                "require_receipt": False,
+                "ots_b64": "AA==",
+                "claimed_hash": "00" * 32,
+            }
+        ),
+        '{"id":"N38A_BAD_MODE_TYPE","mode":123,"ots_b64":"AA==","claimed_hash":"' + "00" * 32 + '"}',
+        '{"id":"N38B_BAD_INPUT_MODE","input_mode":"cose_sign2","ots_b64":"AA==","claimed_hash":"' + "00" * 32 + '"}',
+        '{"id":"N38C_NEG_MIN_CONF","min_confirmations":-1,"ots_b64":"AA==","claimed_hash":"' + "00" * 32 + '"}',
+        '{"id":"N38D_BAD_PB_TYPE","proof_bundle_cbor_b64":123,"ots_b64":"AA==","claimed_hash":"' + "00" * 32 + '"}',
+        '{"id":"N38E_BAD_SOURCE","ots_b64":"AA==","claimed_hash":"' + "00" * 32 + '","candidate_store":{"source":"bogus","headers_hex":{}}}',
+    ]
+    v3_payload = "\n".join(v3_lines) + "\n"
+    py_v3 = subprocess.run(
+        [sys.executable, "-m", "scitt_time_anchor.cli", "--mode", "strict"],
+        cwd=str(ROOT / "scitt_time_anchor_py"),
+        input=v3_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    rs_v3 = subprocess.run(
+        [str(rs_bin), "--mode", "strict"],
+        input=v3_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    wa_v3 = subprocess.run(
+        ["node", str(ROOT / "verification_suite" / "wasm_batch_eval.mjs"), "--mode", "strict"],
+        input=v3_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    py_v3_raw = py_v3.stdout.strip().splitlines()
+    rs_v3_raw = rs_v3.stdout.strip().splitlines()
+    wa_v3_raw = wa_v3.stdout.strip().splitlines()
+    assert py_v3_raw == rs_v3_raw == wa_v3_raw, (
+        f"v3.0.0 N35-N38 exact byte parity mismatch:\nPY={py_v3_raw}\nRS={rs_v3_raw}\nWA={wa_v3_raw}"
+    )
+    v3_rows = [json.loads(l) for l in py_v3_raw]
+    assert v3_rows[0] == {"error": "bad_json"}, f"N35 expected bad_json, got {v3_rows[0]}"
+    assert v3_rows[1]["id"] == "N36_café_\b\f" and v3_rows[1]["outcome"] == "unverifiable"
+    for idx_v3 in range(2, len(v3_rows)):
+        assert v3_rows[idx_v3]["outcome"] == "invalid" and v3_rows[idx_v3]["step"] == 0, (
+            f"N37/N38 idx {idx_v3} expected Step 0 invalid, got {v3_rows[idx_v3]}"
+        )
+
+    # N40: RFC 8259 \uXXXX must strictly require 4 ASCII hex digits (no leading '+' accepted by Rust from_str_radix)
+    n40_payload = (
+        '{"id":"\\u+041","ots_b64":"AA==","claimed_hash":"00"}\n'
+        '{"\\u+069d":"x","ots_b64":"AA==","claimed_hash":"00"}\n'
+    )
+    py_n40 = subprocess.run(
+        [sys.executable, "-m", "scitt_time_anchor.cli", "--mode", "strict"],
+        cwd=str(ROOT / "scitt_time_anchor_py"),
+        input=n40_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    rs_n40 = subprocess.run(
+        [str(rs_bin), "--mode", "strict"],
+        input=n40_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    wa_n40 = subprocess.run(
+        ["node", str(ROOT / "verification_suite" / "wasm_batch_eval.mjs"), "--mode", "strict"],
+        input=n40_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert py_n40.stdout.strip().splitlines() == rs_n40.stdout.strip().splitlines() == wa_n40.stdout.strip().splitlines() == [
+        '{"error": "bad_json"}',
+        '{"error": "bad_json"}',
+    ], f"N40 \\u+XXXX triple parity mismatch: PY={py_n40.stdout} RS={rs_n40.stdout} WA={wa_n40.stdout}"
+
+    # N41 (R4-01): Sparse slices MUST reject replaying an identical mined block header
+    # across distinct non-contiguous heights to inflate total_chainwork >= min_chainwork.
+    btc_genesis_hdr = (
+        "010000000000000000000000000000000000000000000000000000000000000000000000"
+        "3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49"
+        "ffff001d1dac2b7c"
+    )
+    n41_art = b"n41-sparse-dup-header-replay-artifact"
+    n41_hash = hashlib.sha256(n41_art).digest()
+    n41_ots = make_proof(
+        n41_hash,
+        [make_btc_branch((OtsOp(OP_APPEND, b"n41-dup"), OtsOp(OP_SHA256)), 1)],
+    )
+    n41_case = json.dumps(
+        {
+            "id": "N41_SPARSE_DUP_HEADER_WORK_REPLAY",
+            "mode": "strict",
+            "artifact_b64": base64.b64encode(n41_art).decode("ascii"),
+            "ots_b64": base64.b64encode(n41_ots).decode("ascii"),
+            "claimed_hash": n41_hash.hex(),
+            "validated_chain": {
+                "ledger_id": "synthetic_regtest",
+                "allow_sparse_checkpoints": True,
+                "verify_pow_and_links": True,
+                "enforce_retarget_4x_bound": True,
+                "min_chainwork_hex": f"{8_590_065_666:064x}",
+                "headers_hex": {"1": btc_genesis_hdr, "3": btc_genesis_hdr},
+            },
+        }
+    ) + "\n"
+    py_n41 = subprocess.run(
+        [sys.executable, "-m", "scitt_time_anchor.cli", "--mode", "strict"],
+        cwd=str(ROOT / "scitt_time_anchor_py"),
+        input=n41_case,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    rs_n41 = subprocess.run(
+        [str(rs_bin), "--mode", "strict"],
+        input=n41_case,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    wa_n41 = subprocess.run(
+        ["node", str(ROOT / "verification_suite" / "wasm_batch_eval.mjs"), "--mode", "strict"],
+        input=n41_case,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert py_n41.stdout.strip() == rs_n41.stdout.strip() == wa_n41.stdout.strip(), (
+        f"N41 sparse duplicate header replay parity mismatch: PY={py_n41.stdout} RS={rs_n41.stdout} WA={wa_n41.stdout}"
+    )
+    assert json.loads(py_n41.stdout.strip())["outcome"] == "unverifiable"
+    assert json.loads(py_n41.stdout.strip())["step"] == 8
+    from scitt_time_anchor.bitcoin_chain import ValidatedHeaderChain as _VHC_N41
+    try:
+        _VHC_N41(
+            {1: bytes.fromhex(btc_genesis_hdr), 3: bytes.fromhex(btc_genesis_hdr)},
+            ledger_id="synthetic_regtest",
+            allow_sparse_checkpoints=True,
+            verify_pow_and_links=True,
+            min_chainwork=8_590_065_666,
+        )
+        raise AssertionError("N41 ValidatedHeaderChain accepted duplicate block header replay")
+    except ValueError:
+        pass
+
+    for bad_cli_args in (["--strict"], ["--mode"], ["--mode", "strict", "--unknown"]):
+        rs_bad_cli = subprocess.run(
+            [str(rs_bin), *bad_cli_args],
+            input="",
+            text=True,
+            capture_output=True,
+        )
+        assert rs_bad_cli.returncode == 2, (
+            f"N39 Rust CLI {bad_cli_args} must exit 2, got {rs_bad_cli.returncode}"
+        )
+
+    from scitt_time_anchor.bitcoin_chain import CandidateHeaderStore, ValidatedHeaderChain
+    from scitt_time_anchor.ots_parser import VerifierMode
+
+    try:
+        ValidatedHeaderChain({-1: b"\x00" * 80}, verify_pow_and_links=False)
+        raise AssertionError("N39 ValidatedHeaderChain accepted negative height -1")
+    except ValueError:
+        pass
+    try:
+        CandidateHeaderStore({-1: b"\x00" * 80})
+        raise AssertionError("N39 CandidateHeaderStore accepted negative height -1")
+    except ValueError:
+        pass
+    ws_fork = ValidatedHeaderChain.select_best_fork(
+        [{"headers_hex": {"0": "00 " * 80}, "verify_pow_and_links": False}],
+        VerifierMode.DRAFT08,
+    )
+    assert ws_fork is None, "N39 select_best_fork must reject whitespace-padded hex"
 
     # N33B (SEC-CLI-LINE): 4 MiB + 1 byte JSONL line rejected cleanly without OOM across Python & Rust CLI
     over_4mib = '{"id":"' + ("a" * 4_194_300) + '"}\n'
@@ -1257,6 +1468,187 @@ def main() -> None:
     assert json.loads(py_big.stdout.strip()) == {"error": "bad_json"}
     assert json.loads(rs_big.stdout.strip()) == {"error": "bad_json"}
 
+    # N42 (CLI --lock-mode policy lock): prevent untrusted per-case "mode" downgrade from --mode strict
+    n42_payload = (
+        '{"id":"N42_DOWNGRADE","mode":"draft08","ots_b64":"AA==","claimed_hash":"00"}\n'
+        '{"id":"N42_OMITTED","ots_b64":"AA==","claimed_hash":"00"}\n'
+        '{"id":"N42_MATCH","mode":"strict","ots_b64":"AA==","claimed_hash":"00"}\n'
+    )
+    py_n42 = subprocess.run(
+        [sys.executable, "-m", "scitt_time_anchor.cli", "--mode", "strict", "--lock-mode"],
+        cwd=str(ROOT / "scitt_time_anchor_py"),
+        input=n42_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    rs_n42 = subprocess.run(
+        [str(rs_bin), "--mode", "strict", "--lock-mode"],
+        input=n42_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    py_n42_lines = py_n42.stdout.strip().splitlines()
+    rs_n42_lines = rs_n42.stdout.strip().splitlines()
+    assert py_n42_lines == rs_n42_lines and len(py_n42_lines) == 3, (
+        f"N42 --lock-mode parity mismatch: PY={py_n42_lines} RS={rs_n42_lines}"
+    )
+    n42_rows = [json.loads(line) for line in py_n42_lines]
+    assert n42_rows[0]["mode"] == "strict" and n42_rows[0]["outcome"] == "invalid" and n42_rows[0]["step"] == 0
+    assert n42_rows[1]["mode"] == "strict" and n42_rows[1]["step"] == 1
+    assert n42_rows[2]["mode"] == "strict" and n42_rows[2]["step"] == 1
+
+    # N43A (Mid-epoch compact nBits alias) & N43B (Pre-BIP-113 Mainnet header MTP enforcement)
+    def _mine_hdr_n43(prev_b: bytes, mr_b: bytes, ntime_i: int, nbits_i: int) -> Tuple[str, bytes]:
+        import struct
+        from scitt_time_anchor.bitcoin_chain import set_compact_exact
+
+        tgt = set_compact_exact(nbits_i)
+        assert tgt is not None
+        nonce = 0
+        while True:
+            raw = struct.pack("<I32s32sIII", 0x20000000, prev_b, mr_b, ntime_i, nbits_i, nonce)
+            bh = hashlib.sha256(hashlib.sha256(raw).digest()).digest()
+            if int.from_bytes(bh, "little") <= tgt:
+                return raw.hex(), bh
+            nonce += 1
+
+    n43_art = b"n43-bitcoin-consensus-exact-nbits-and-pre-bip113-mtp"
+    n43_h = hashlib.sha256(n43_art).digest()
+    n43_mr = hashlib.sha256(n43_h + b"n43-nonce").digest()
+    n43a_ots = make_proof(n43_h, [make_btc_branch((OtsOp(OP_APPEND, b"n43-nonce"), OtsOp(OP_SHA256)), 900000)])
+    # 0x1f7f0000 and 0x20007f00 decode to the identical 256-bit target (127 * 2^240) but differ in compact nBits!
+    h0_hex, h0_bh = _mine_hdr_n43(b"\x00" * 32, n43_mr, 1700000000, 0x1F7F0000)
+    h1_alias_hex, _ = _mine_hdr_n43(h0_bh, b"\x22" * 32, 1700000600, 0x20007F00)
+    n43a_case = json.dumps({
+        "id": "N43A_MID_EPOCH_NBITS_ALIAS_REJECTED",
+        "mode": "strict",
+        "min_confirmations": 1,
+        "artifact_b64": base64.b64encode(n43_art).decode("ascii"),
+        "ots_b64": base64.b64encode(n43a_ots).decode("ascii"),
+        "claimed_hash": n43_h.hex(),
+        "validated_chain": {
+            "ledger_id": "synthetic_regtest",
+            "verify_pow_and_links": True,
+            "enforce_retarget_4x_bound": True,
+            "headers_hex": {"900000": h0_hex, "900001": h1_alias_hex},
+        },
+    })
+
+    # N43B: Pre-BIP-113 Mainnet height 100,011 (< 419,328) violating header nTime > median(prev 11)
+    n43b_ots = make_proof(n43_h, [make_btc_branch((OtsOp(OP_APPEND, b"n43-nonce"), OtsOp(OP_SHA256)), 100000)])
+    n43b_hdrs: Dict[str, str] = {}
+    prev_b = b"\x00" * 32
+    for off in range(11):
+        mr_i = n43_mr if off == 0 else hashlib.sha256(f"n43b-{off}".encode()).digest()
+        hx, prev_b = _mine_hdr_n43(prev_b, mr_i, 1300000000 + off * 600, 0x207FFFFF)
+        n43b_hdrs[str(100000 + off)] = hx
+    # Median of 1300000000 + [0..10]*600 is 1300003000; set nTime == 1300003000 (<= MTP!)
+    bad_hx, _ = _mine_hdr_n43(prev_b, b"\x99" * 32, 1300003000, 0x207FFFFF)
+    n43b_hdrs["100011"] = bad_hx
+    n43b_case = json.dumps({
+        "id": "N43B_PRE_BIP113_MAINNET_MTP_VIOLATION",
+        "mode": "draft08",
+        "min_confirmations": 1,
+        "artifact_b64": base64.b64encode(n43_art).decode("ascii"),
+        "ots_b64": base64.b64encode(n43b_ots).decode("ascii"),
+        "claimed_hash": n43_h.hex(),
+        "validated_chain": {
+            "verify_pow_and_links": True,
+            "headers_hex": n43b_hdrs,
+        },
+    })
+
+    n43_payload = n43a_case + "\n" + n43b_case + "\n"
+    py_n43 = subprocess.run(
+        [sys.executable, "-m", "scitt_time_anchor.cli", "--mode", "strict"],
+        cwd=str(ROOT / "scitt_time_anchor_py"),
+        input=n43_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    rs_n43 = subprocess.run(
+        [str(rs_bin), "--mode", "strict"],
+        input=n43_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    wa_n43 = subprocess.run(
+        ["node", str(ROOT / "verification_suite" / "wasm_batch_eval.mjs"), "--mode", "strict"],
+        input=n43_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert py_n43.stdout.strip().splitlines() == rs_n43.stdout.strip().splitlines() == wa_n43.stdout.strip().splitlines(), (
+        f"N43A/N43B triple parity mismatch: PY={py_n43.stdout} RS={rs_n43.stdout} WA={wa_n43.stdout}"
+    )
+    n43_rows = [json.loads(l) for l in py_n43.stdout.strip().splitlines()]
+    assert len(n43_rows) == 2
+    assert n43_rows[0]["outcome"] == "unverifiable" and n43_rows[0]["step"] == 8
+    assert n43_rows[1]["outcome"] == "unverifiable" and n43_rows[1]["step"] == 8
+
+    # N44A (Short Genesis MTP window h = 1..10) & N44B (strict malformed header 394 with explicit receipt_b64)
+    g0_hex, g0_bh = _mine_hdr_n43(b"\x00" * 32, n43_mr, 1231006505, 0x207FFFFF)
+    g1_bad_hex, _ = _mine_hdr_n43(g0_bh, b"\x02" * 32, 1231006505, 0x207FFFFF)
+    n44a_ots = make_proof(n43_h, [make_btc_branch((OtsOp(OP_APPEND, b"n43-nonce"), OtsOp(OP_SHA256)), 0)])
+    n44a_case = json.dumps({
+        "id": "N44A_SHORT_GENESIS_MTP_H1_REJECTED",
+        "mode": "draft08",
+        "min_confirmations": 1,
+        "artifact_b64": base64.b64encode(n43_art).decode("ascii"),
+        "ots_b64": base64.b64encode(n44a_ots).decode("ascii"),
+        "claimed_hash": n43_h.hex(),
+        "validated_chain": {
+            "ledger_id": "synthetic_regtest",
+            "verify_pow_and_links": True,
+            "headers_hex": {"0": g0_hex, "1": g1_bad_hex},
+        },
+    })
+    n44b_case = json.dumps({
+        "id": "N44B_STRICT_BAD394_WITH_EXPLICIT_RECEIPT_B64",
+        "mode": "strict",
+        "input_mode": "scitt_ots_ctt",
+        "cose_sign1_b64": bad394_b64,
+        "receipt_b64": base64.b64encode(b"explicit-valid-receipt").decode("ascii"),
+        "require_receipt": True,
+        "ots_b64": "AA==",
+        "claimed_hash": "00" * 32,
+    })
+    n44_payload = n44a_case + "\n" + n44b_case + "\n"
+    py_n44 = subprocess.run(
+        [sys.executable, "-m", "scitt_time_anchor.cli", "--mode", "strict"],
+        cwd=str(ROOT / "scitt_time_anchor_py"),
+        input=n44_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    rs_n44 = subprocess.run(
+        [str(rs_bin), "--mode", "strict"],
+        input=n44_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    wa_n44 = subprocess.run(
+        ["node", str(ROOT / "verification_suite" / "wasm_batch_eval.mjs"), "--mode", "strict"],
+        input=n44_payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert py_n44.stdout.strip().splitlines() == rs_n44.stdout.strip().splitlines() == wa_n44.stdout.strip().splitlines(), (
+        f"N44A/N44B triple parity mismatch: PY={py_n44.stdout} RS={rs_n44.stdout} WA={wa_n44.stdout}"
+    )
+    n44_rows = [json.loads(l) for l in py_n44.stdout.strip().splitlines()]
+    assert len(n44_rows) == 2
+    assert n44_rows[0]["outcome"] == "unverifiable" and n44_rows[0]["step"] == 8
+    assert n44_rows[1]["outcome"] == "invalid" and n44_rows[1]["step"] == 0
+
     divergences = 0
     spec_failures = 0
     for c, py_r, rs_r, wa_r in zip(cases, py_results, rs_results, wa_results):
@@ -1274,12 +1666,13 @@ def main() -> None:
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
     summary = {
-        "pass": "Appendix D Conformance (Official Appendix D.1-D.7 Dual-Profile + Z3 Witness + v2.0.0 N21-N34 Parity & Security Hardening Vectors)",
-        "total_cases": len(cases) + len(n19_lines) + 1,
+        "pass": "Appendix D Conformance (Official Appendix D.1-D.7 Dual-Profile + Z3 Witness + v3.0.0 N21-N44 Parity & Security Hardening Vectors)",
+        "total_cases": len(cases) + len(n19_lines) + len(v3_lines) + 10,
         "appendix_d_draft08_cases": 40,
         "appendix_d_strict_cases": 40,
         "strict_profile_witness_cases": len(poc_cases),
         "json_determinism_n19_n21_n33_cases": len(n19_lines) + 1,
+        "v3_nuclear_audit_regression_cases": len(v3_lines) + 9,
         "positive_cases_accepted": sum(1 for r in py_results if r["outcome"] == "valid"),
         "negative_cases_rejected_invalid": sum(1 for r in py_results if r["outcome"] == "invalid"),
         "boundary_cases_unverifiable": sum(1 for r in py_results if r["outcome"] == "unverifiable"),

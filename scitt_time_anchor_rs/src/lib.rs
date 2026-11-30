@@ -314,4 +314,286 @@ mod tests {
         );
         assert!(bad_h_resp.contains("\"outcome\": \"invalid\""));
     }
+
+    #[test]
+    fn test_v3_nuclear_audit_regressions() {
+        use super::cbor::{
+            compute_scitt_ots_tbs_bytes, encode_cbor_bytes, parse_cose_sign1_statement,
+        };
+        use super::engine::evaluate_line;
+        use super::json_min::escape_json_str;
+        use super::ots::VerifierMode;
+        use super::wasm_api::{
+            wasm_evaluate_jsonl, wasm_output_len, wasm_output_ptr, wasm_prepare_input,
+        };
+
+        // P0-04: Present-but-malformed RFC 9942 header 394 must fail closed even when require_receipt=false
+        let mut bad394_cose = vec![0xd2, 0x84];
+        bad394_cose.extend_from_slice(&encode_cbor_bytes(&[0xa1, 0x01, 0x26]));
+        // unprotected header: { 394: "corrupted_not_bytes" }
+        bad394_cose.extend_from_slice(&[0xa1, 0x19, 0x01, 0x8a, 0x63, b'b', b'a', b'd']);
+        bad394_cose.extend_from_slice(&encode_cbor_bytes(b"payload"));
+        bad394_cose.extend_from_slice(&encode_cbor_bytes(&[0xaa; 64]));
+        let stmt_bad394 = parse_cose_sign1_statement(&bad394_cose, false).unwrap();
+        assert!(compute_scitt_ots_tbs_bytes(&stmt_bad394, None, None, false, false).is_none());
+        assert!(compute_scitt_ots_tbs_bytes(&stmt_bad394, None, None, false, true).is_none());
+
+        // P0-04b: Empty array header 394: { 394: [] } also fails closed when require_receipt=false
+        let mut empty394_cose = vec![0xd2, 0x84];
+        empty394_cose.extend_from_slice(&encode_cbor_bytes(&[0xa1, 0x01, 0x26]));
+        empty394_cose.extend_from_slice(&[0xa1, 0x19, 0x01, 0x8a, 0x80]);
+        empty394_cose.extend_from_slice(&encode_cbor_bytes(b"payload"));
+        empty394_cose.extend_from_slice(&encode_cbor_bytes(&[0xaa; 64]));
+        let stmt_empty394 = parse_cose_sign1_statement(&empty394_cose, false).unwrap();
+        assert!(compute_scitt_ots_tbs_bytes(&stmt_empty394, None, None, false, false).is_none());
+
+        // P0-05: JSON string escaping parity (\b, \f, UTF-8)
+        assert_eq!(escape_json_str("café\x08\x0c"), "\"café\\b\\f\"");
+
+        // P1-01: Fail-closed schema validation for mode, input_mode, min_confirmations, source, proof_bundle_cbor_b64
+        for bad_line in [
+            "{\"id\":\"m1\",\"mode\":123,\"ots_b64\":\"AA==\",\"claimed_hash\":\"00\"}",
+            "{\"id\":\"im1\",\"input_mode\":\"cose_sign2\",\"ots_b64\":\"AA==\",\"claimed_hash\":\"00\"}",
+            "{\"id\":\"mc1\",\"min_confirmations\":-1,\"ots_b64\":\"AA==\",\"claimed_hash\":\"00\"}",
+            "{\"id\":\"pb1\",\"proof_bundle_cbor_b64\":123,\"ots_b64\":\"AA==\",\"claimed_hash\":\"00\"}",
+            "{\"id\":\"src1\",\"ots_b64\":\"AA==\",\"claimed_hash\":\"00\",\"candidate_store\":{\"source\":\"bogus\",\"headers_hex\":{}}}",
+        ] {
+            let out = evaluate_line(bad_line, VerifierMode::Strict);
+            assert!(out.contains("\"outcome\": \"invalid\""), "expected invalid: {out}");
+            assert!(out.contains("\"step\": 0"), "expected step 0: {out}");
+        }
+
+        // P0-02 & P2-01: WASM ABI rejects invalid default_mode_id and clears stale output on wasm_prepare_input
+        {
+            let _wasm_guard = super::wasm_api::TEST_LOCK
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            assert_ne!(wasm_prepare_input(2), 0);
+            let err_len = wasm_evaluate_jsonl(99);
+            assert!(err_len > 0);
+            assert_eq!(wasm_output_len(), err_len);
+            assert_ne!(wasm_output_ptr(), 0);
+            // Oversized wasm_prepare_input clears stale OUTPUT_BUF immediately
+            assert_eq!(wasm_prepare_input(5_000_000), 0);
+            assert_eq!(wasm_output_len(), 0);
+        }
+
+        // Diverse Council (GPT-5.4-Mini): decode_base64 rejects > MAX_BASE64_INPUT_BYTES before allocation
+        use super::sha256::{decode_base64, MAX_BASE64_INPUT_BYTES};
+        let huge_ws = " ".repeat(MAX_BASE64_INPUT_BYTES + 1);
+        assert!(decode_base64(&huge_ws).is_none());
+
+        // Round-3 Frontier Council (Claude Opus 5.5 + GPT-6.1-Sol + GPT-6-Astra):
+        // RFC 8259 forbids '+' inside \uXXXX escapes (reject in both JSON values and keys)
+        assert_eq!(
+            evaluate_line("{\"id\":\"\\u+041\",\"ots_b64\":\"AA==\",\"claimed_hash\":\"00\"}", VerifierMode::Strict),
+            "{\"error\": \"bad_json\"}"
+        );
+        assert_eq!(
+            evaluate_line("{\"\\u+069d\":\"x\",\"ots_b64\":\"AA==\",\"claimed_hash\":\"00\"}", VerifierMode::Strict),
+            "{\"error\": \"bad_json\"}"
+        );
+    }
+
+    #[test]
+    fn test_lock_mode_prevents_downgrade() {
+        use super::engine::evaluate_line_with_policy;
+        use super::ots::VerifierMode;
+
+        // Untrusted JSONL record attempting to downgrade CLI --mode strict to draft08
+        let downgrade_line = "{\"id\":\"N42_DOWNGRADE\",\"mode\":\"draft08\",\"ots_b64\":\"AA==\",\"claimed_hash\":\"00\"}";
+        // Without --lock-mode, per-case mode override takes effect (backward-compatible corpus evaluation)
+        let unlocked = evaluate_line_with_policy(downgrade_line, VerifierMode::Strict, false);
+        assert!(unlocked.contains("\"mode\": \"draft08\""), "unlocked should use case mode: {unlocked}");
+
+        // With --lock-mode, conflicting per-case mode fails closed at Step 0 under the locked mode
+        let locked = evaluate_line_with_policy(downgrade_line, VerifierMode::Strict, true);
+        assert!(locked.contains("\"mode\": \"strict\""), "locked must stay strict: {locked}");
+        assert!(locked.contains("\"outcome\": \"invalid\""), "locked must reject downgrade: {locked}");
+        assert!(locked.contains("\"step\": 0"), "locked must fail at step 0: {locked}");
+
+        // Omitted or matching per-case mode proceeds normally under --lock-mode
+        let omitted = evaluate_line_with_policy(
+            "{\"id\":\"N42_OMITTED\",\"ots_b64\":\"AA==\",\"claimed_hash\":\"00\"}",
+            VerifierMode::Strict,
+            true,
+        );
+        assert!(omitted.contains("\"mode\": \"strict\""));
+        assert!(omitted.contains("\"step\": 1"), "omitted mode should pass step 0: {omitted}");
+
+        let matching = evaluate_line_with_policy(
+            "{\"id\":\"N42_MATCH\",\"mode\":\"strict\",\"ots_b64\":\"AA==\",\"claimed_hash\":\"00\"}",
+            VerifierMode::Strict,
+            true,
+        );
+        assert!(matching.contains("\"mode\": \"strict\""));
+        assert!(matching.contains("\"step\": 1"), "matching mode should pass step 0: {matching}");
+    }
+
+    #[test]
+    fn test_mid_epoch_nbits_alias_and_pre_bip113_header_mtp() {
+        use super::bitcoin::{
+            set_compact_exact, ChainBuildOptions, ValidatedHeaderChain, BITCOIN_MAINNET_GENESIS_HEX,
+            U256,
+        };
+        use super::sha256::sha256;
+        use std::collections::BTreeMap;
+
+        // Verify compact nBits aliasing pair: 0x18010000 == 0x19000100 (both 2^184) and 0x1f7f0000 == 0x20007f00
+        assert_eq!(set_compact_exact(0x1801_0000), set_compact_exact(0x1900_0100));
+        assert_eq!(set_compact_exact(0x1f7f_0000), set_compact_exact(0x2000_7f00));
+
+        let mine_hdr = |prev: [u8; 32], mr: [u8; 32], ntime: u32, nbits: u32| -> (Vec<u8>, [u8; 32]) {
+            let target = set_compact_exact(nbits).unwrap();
+            let mut nonce: u32 = 0;
+            loop {
+                let mut raw = Vec::with_capacity(80);
+                raw.extend_from_slice(&0x2000_0000u32.to_le_bytes());
+                raw.extend_from_slice(&prev);
+                raw.extend_from_slice(&mr);
+                raw.extend_from_slice(&ntime.to_le_bytes());
+                raw.extend_from_slice(&nbits.to_le_bytes());
+                raw.extend_from_slice(&nonce.to_le_bytes());
+                let bh = sha256(&sha256(&raw));
+                if U256::from_le_bytes(&bh) <= target {
+                    return (raw, bh);
+                }
+                nonce = nonce.wrapping_add(1);
+            }
+        };
+
+        // N43A: Mid-epoch compact nBits alias (0x1f7f0000 -> 0x20007f00, identical target) MUST be rejected
+        let (h0_raw, h0_hash) = mine_hdr([0u8; 32], [0x11u8; 32], 1_700_000_000, 0x1f7f_0000);
+        let (h1_alias, _) = mine_hdr(h0_hash, [0x22u8; 32], 1_700_000_600, 0x2000_7f00);
+        let mut alias_map = BTreeMap::new();
+        alias_map.insert(900_000u64, h0_raw.clone());
+        alias_map.insert(900_001u64, h1_alias);
+        assert!(
+            ValidatedHeaderChain::build_with_options(
+                alias_map,
+                ChainBuildOptions {
+                    ledger_id: "synthetic_regtest".to_string(),
+                    verify_pow_and_links: true,
+                    allow_sparse_checkpoints: false,
+                    enforce_retarget_4x_bound: true,
+                    enforce_consensus_targets: false,
+                    min_chainwork: U256::ZERO,
+                }
+            )
+            .is_none(),
+            "N43A mid-epoch compact nBits alias must be rejected"
+        );
+
+        // N43B: Pre-BIP-113 Bitcoin Mainnet height (100,011 < 419,328) with nTime <= MTP MUST be rejected
+        let mut pre_map = BTreeMap::new();
+        let mut prev = [0u8; 32];
+        for off in 0..11u64 {
+            let (raw, bh) = mine_hdr(prev, [off as u8; 32], 1_300_000_000 + (off as u32) * 600, 0x207f_ffff);
+            prev = bh;
+            pre_map.insert(100_000 + off, raw);
+        }
+        // Median of 1_300_000_000 + [0..10]*600 is 1_300_003_000; set nTime == median (violation!)
+        let (bad_raw, _) = mine_hdr(prev, [0x99u8; 32], 1_300_003_000, 0x207f_ffff);
+        pre_map.insert(100_011, bad_raw);
+        assert!(
+            ValidatedHeaderChain::build_with_options(
+                pre_map,
+                ChainBuildOptions {
+                    ledger_id: BITCOIN_MAINNET_GENESIS_HEX.to_string(),
+                    verify_pow_and_links: true,
+                    allow_sparse_checkpoints: false,
+                    enforce_retarget_4x_bound: false,
+                    enforce_consensus_targets: false,
+                    min_chainwork: U256::ZERO,
+                }
+            )
+            .is_none(),
+            "N43B pre-BIP-113 Mainnet header MTP violation must be rejected"
+        );
+    }
+
+    #[test]
+    fn test_short_genesis_mtp_and_strict_receipt_override() {
+        use super::bitcoin::{set_compact_exact, ChainBuildOptions, ValidatedHeaderChain, U256};
+        use super::cbor::{
+            compute_scitt_ots_tbs_bytes, encode_cbor_bytes, parse_cose_sign1_statement,
+        };
+        use super::sha256::sha256;
+        use std::collections::BTreeMap;
+
+        let mine_hdr = |prev: [u8; 32], mr: [u8; 32], ntime: u32, nbits: u32| -> (Vec<u8>, [u8; 32]) {
+            let target = set_compact_exact(nbits).unwrap();
+            let mut nonce: u32 = 0;
+            loop {
+                let mut raw = Vec::with_capacity(80);
+                raw.extend_from_slice(&0x2000_0000u32.to_le_bytes());
+                raw.extend_from_slice(&prev);
+                raw.extend_from_slice(&mr);
+                raw.extend_from_slice(&ntime.to_le_bytes());
+                raw.extend_from_slice(&nbits.to_le_bytes());
+                raw.extend_from_slice(&nonce.to_le_bytes());
+                let bh = sha256(&sha256(&raw));
+                if U256::from_le_bytes(&bh) <= target {
+                    return (raw, bh);
+                }
+                nonce = nonce.wrapping_add(1);
+            }
+        };
+
+        // N44A: Genesis-start short MTP window (h = 1..10): header[1].ntime <= header[0].ntime rejected
+        let (g0_raw, g0_hash) = mine_hdr([0u8; 32], [0x01u8; 32], 1_231_006_505, 0x207f_ffff);
+        let (h1_bad, _) = mine_hdr(g0_hash, [0x02u8; 32], 1_231_006_505, 0x207f_ffff);
+        let (h1_ok, _) = mine_hdr(g0_hash, [0x02u8; 32], 1_231_006_506, 0x207f_ffff);
+
+        let mut bad_genesis_map = BTreeMap::new();
+        bad_genesis_map.insert(0u64, g0_raw.clone());
+        bad_genesis_map.insert(1u64, h1_bad);
+        assert!(
+            ValidatedHeaderChain::build_with_options(
+                bad_genesis_map,
+                ChainBuildOptions {
+                    ledger_id: "synthetic_regtest".to_string(),
+                    verify_pow_and_links: true,
+                    allow_sparse_checkpoints: false,
+                    enforce_retarget_4x_bound: false,
+                    enforce_consensus_targets: false,
+                    min_chainwork: U256::ZERO,
+                }
+            )
+            .is_none(),
+            "N44A header[1].ntime <= header[0].ntime must be rejected"
+        );
+
+        let mut ok_genesis_map = BTreeMap::new();
+        ok_genesis_map.insert(0u64, g0_raw);
+        ok_genesis_map.insert(1u64, h1_ok);
+        assert!(
+            ValidatedHeaderChain::build_with_options(
+                ok_genesis_map,
+                ChainBuildOptions {
+                    ledger_id: "synthetic_regtest".to_string(),
+                    verify_pow_and_links: true,
+                    allow_sparse_checkpoints: false,
+                    enforce_retarget_4x_bound: false,
+                    enforce_consensus_targets: false,
+                    min_chainwork: U256::ZERO,
+                }
+            )
+            .is_some(),
+            "N44A header[1].ntime > header[0].ntime must be accepted"
+        );
+
+        // N44B: strict=true MUST reject malformed embedded header 394 even with explicit receipt_bytes
+        let mut bad394_cose = vec![0xd2, 0x84];
+        bad394_cose.extend_from_slice(&encode_cbor_bytes(&[0xa1, 0x01, 0x26]));
+        bad394_cose.extend_from_slice(&[0xa1, 0x19, 0x01, 0x8a, 0x63, b'b', b'a', b'd']);
+        bad394_cose.extend_from_slice(&encode_cbor_bytes(b"payload"));
+        bad394_cose.extend_from_slice(&encode_cbor_bytes(&[0xaa; 64]));
+        let stmt_bad394 = parse_cose_sign1_statement(&bad394_cose, true).unwrap();
+        assert!(
+            compute_scitt_ots_tbs_bytes(&stmt_bad394, Some(b"explicit-rcpt"), None, true, true)
+                .is_none(),
+            "N44B malformed embedded header 394 must fail closed in strict even with explicit receipt_bytes"
+        );
+    }
 }

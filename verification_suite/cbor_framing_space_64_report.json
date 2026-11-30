@@ -1,6 +1,6 @@
 {
   "experiment": "64-Variant CBOR Framing-Space Equivalence & Determinism Study (draft-templeman-scitt-framing-space-01)",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "axes_count": 6,
   "total_variants": 64,
   "axes": [
@@ -129,6 +129,6 @@
       "outer_sha256": "251808aad889161dd5bd197fbc8b5a2c6d491def11bf5c32305b98d1b4b5a78d"
     }
   ],
-  "elapsed_ms": 103.88,
+  "elapsed_ms": 101.92,
   "verdict": "PASS"
 }

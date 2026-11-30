@@ -3,9 +3,9 @@
   "baseline_standard": "OpenSSF OSPS Baseline",
   "baseline_version": "v2026.08.28",
   "project": "scitt-time-anchor",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "repository": "https://github.com/shady-ismail-titan/scitt-time-anchor-ietf127",
-  "assessed_date": "2026-11-27",
+  "assessed_date": "2026-11-29",
   "assessor": "Shady Ismail",
   "target_maturity_level": "Level 2 (with Level 3 reproducible WASM builds and SLSA v1 provenance)",
   "regulatory_crosswalk": {
@@ -22,6 +22,7 @@
       "evidence": [
         ".github/workflows/ci.yml",
         ".github/workflows/pages.yml",
+        ".github/workflows/publish-pypi.yml",
         ".github/workflows/scorecard.yml",
         ".github/workflows/reuse.yml",
         ".github/workflows/release.yml"
@@ -34,7 +35,7 @@
       "domain": "Build & Release",
       "level": 3,
       "status": "implemented",
-      "summary": "Tag-triggered releases generate SHA-256 checksums, attach CycloneDX 1.5 SBOM, sign SLSA v1 build provenance attestations, and CI enforces bit-for-bit reproducible WASM double-builds (SOURCE_DATE_EPOCH + --remap-path-prefix) plus artifact forensics.",
+      "summary": "Tag-triggered releases generate SHA-256 checksums, attach CycloneDX 1.6 SBOM, sign SLSA v1 build provenance attestations, and CI enforces bit-for-bit reproducible WASM double-builds (SOURCE_DATE_EPOCH + --remap-path-prefix) plus artifact forensics.",
       "evidence": [
         ".github/workflows/release.yml",
         ".github/workflows/ci.yml",
@@ -110,10 +111,11 @@
       "domain": "Security Architecture",
       "level": 2,
       "status": "implemented",
-      "summary": "Documented threat model defining trust boundaries, explicit non-goals, bounded O(1)-stack/O(1)-UTF-8/DAG DoS budgets, LEB128/CBOR/JSON parity defenses, strict consensus ceilings, zero-dependency CycloneDX 1.5 SBOM, and browser WASM zero-egress isolation (connect-src 'none', 0 imports).",
+      "summary": "Documented threat model defining trust boundaries, explicit non-goals, bounded O(1)-stack/O(1)-UTF-8/DAG DoS budgets, LEB128/CBOR/JSON parity defenses, strict consensus ceilings, zero-dependency CycloneDX 1.6 SBOM, allowlisted OWASP ASVS 5.0 local HTTP server, and browser WASM zero-egress isolation (connect-src 'none', 0 imports).",
       "evidence": [
         "THREAT_MODEL.md",
         "sbom.cdx.json",
+        "web/server.py",
         ".github/workflows/pages.yml"
       ],
       "eu_cra": ["Annex I Part I (1)", "Annex I Part I (2)(e)", "Annex I Part I (2)(j)"],
@@ -124,7 +126,7 @@
       "domain": "Vulnerability Management",
       "level": 2,
       "status": "implemented",
-      "summary": "RFC 9116 aligned private vulnerability reporting (GitHub Security Advisories + OpenPGP email), 48h acknowledgement SLA, 14d triage target, Safe Harbor, OpenVEX v0.2.0 exploitability baseline, weekly Dependabot monitoring, and continuous OpenSSF Scorecard SARIF reporting.",
+      "summary": "RFC 9116 aligned private vulnerability reporting (GitHub Security Advisories + OpenPGP email), EU CRA Art. 14 24h early-warning acknowledgement SLA, 7d root-cause triage target, Safe Harbor, OpenVEX v0.2.0 exploitability baseline, weekly Dependabot monitoring, and continuous OpenSSF Scorecard SARIF reporting.",
       "evidence": [
         "SECURITY.md",
         "openvex.json",

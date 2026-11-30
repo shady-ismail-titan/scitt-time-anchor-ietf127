@@ -27,35 +27,88 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify offline relative paths and zero external assets in web/
+      - name: Verify tracked checksums and stage allowlisted offline site
         run: |
+          sha256sum -c SHA256SUMS.txt
           python3 - <<'PY'
           import re
+          import shutil
           from pathlib import Path
+
           web = Path("web")
-          html = (web / "index.html").read_text(encoding="utf-8")
-          assert "./styles.css" in html
-          assert "./wasm_bundle.js" in html
-          assert "./presets.js" in html
-          assert "./app.js" in html
-          assert "./scitt_time_anchor.wasm" in html
-          for path in sorted(web.iterdir()):
-              if path.suffix in (".html", ".css", ".js"):
+          site = Path("_site")
+          if site.exists():
+              shutil.rmtree(site)
+          site.mkdir(parents=True)
+
+          allowed = [
+              "index.html",
+              "styles.css",
+              "app.js",
+              "theme.js",
+              "presets.js",
+              "wasm_bundle.js",
+              "scitt_time_anchor.wasm",
+              "assets/favicon.svg",
+              "assets/scitt-time-anchor-v3-og.png",
+              "fonts/Geist-Regular.woff2",
+              "fonts/Geist-Medium.woff2",
+              "fonts/Geist-SemiBold.woff2",
+              "fonts/IBMPlexMono-Regular.woff2",
+              "fonts/IBMPlexMono-Medium.woff2",
+          ]
+
+          for rel in allowed:
+              src = web / rel
+              assert src.is_file() and not src.is_symlink(), f"Missing/invalid staged asset: {src}"
+              dst = site / rel
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(src, dst)
+
+          assert not (site / "server.py").exists(), "server.py must never be published to Pages"
+
+          html = (site / "index.html").read_text(encoding="utf-8")
+          for tag_attr in (
+              'href="./styles.css"',
+              'src="./wasm_bundle.js"',
+              'src="./presets.js"',
+              'src="./app.js"',
+              'href="./scitt_time_anchor.wasm"',
+          ):
+              assert tag_attr in html, f"Missing expected HTML asset attribute {tag_attr}"
+
+          import hashlib, json
+          bundle_js = (site / "wasm_bundle.js").read_text(encoding="utf-8")
+          wasm_raw = (site / "scitt_time_anchor.wasm").read_bytes()
+          m_hex = re.search(r'window\.SCITT_WASM_HEX\s*=\s*"([0-9a-fA-F]+)"', bundle_js)
+          assert m_hex is not None, "Could not locate SCITT_WASM_HEX in wasm_bundle.js"
+          assert bytes.fromhex(m_hex.group(1)) == wasm_raw, (
+              "wasm_bundle.js hex payload diverges from scitt_time_anchor.wasm"
+          )
+          m_meta = re.search(r"window\.SCITT_WASM_META\s*=\s*", bundle_js)
+          assert m_meta is not None, "Could not locate SCITT_WASM_META in wasm_bundle.js"
+          meta, _ = json.JSONDecoder().raw_decode(bundle_js, m_meta.end())
+          assert meta["raw_bytes"] == len(wasm_raw) and meta["sha256"] == hashlib.sha256(wasm_raw).hexdigest(), (
+              "SCITT_WASM_META diverges from scitt_time_anchor.wasm"
+          )
+
+          for path in sorted(site.rglob("*")):
+              if path.is_file() and path.suffix in (".html", ".css", ".js"):
                   txt = path.read_text(encoding="utf-8")
-                  for bad in ["fonts.googleapis", "fonts.gstatic", "cdn.", "unpkg.com", "jsdelivr"]:
+                  for bad in ("fonts.googleapis", "fonts.gstatic", "cdn.", "unpkg.com", "jsdelivr"):
                       assert bad not in txt.lower(), f"External reference {bad} in {path}"
-                  if path.name in ("index.html", "styles.css"):
-                      assert not re.search(r'https?://', txt), f"Unexpected URL in {path}"
-          print("Static web/ relative-path and zero-egress audit passed.")
+                  if path.name in ("index.html", "styles.css", "theme.js", "app.js"):
+                      assert not re.search(r"https?://", txt), f"Unexpected URL in {path}"
+          print(f"Staged {len(allowed)} verified offline assets into _site/ (server.py excluded).")
           PY
 
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
-      - name: Upload web artifact
+      - name: Upload staged offline site artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: web
+          path: _site
 
       - name: Deploy to GitHub Pages
         id: deployment

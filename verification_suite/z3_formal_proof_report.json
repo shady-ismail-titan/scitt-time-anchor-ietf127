@@ -105,7 +105,7 @@
       }
     },
     {
-      "id": "FINDING-08 (Z3-8 / IETF 127 Slide 4 -09 validated_chain)",
+      "id": "FINDING-08 (Z3-8 / Bitcoin Mainnet Consensus -09 validated_chain)",
       "title": "Mainnet Target Ceiling (powLimit & Post-CSV Floor) + 4x Retarget & Mid-Epoch Invariance",
       "draft08_result": "SAT (Trivial-target 0x207fffff forged 6-block chain passes self-referential hash <= target)",
       "strict_result": "UNSAT (0 trivial-target, mid-epoch drift, or >4x retarget violations reachable on Mainnet)",
@@ -117,6 +117,6 @@
       }
     }
   ],
-  "elapsed_ms": 236.38,
+  "elapsed_ms": 223.85,
   "verdict": "PASS"
 }

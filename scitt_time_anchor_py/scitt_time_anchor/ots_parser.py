@@ -555,7 +555,8 @@ def ots_replay(
         return None
     current: Optional[bytes] = initial_digest
     for op in branch.ops:
-        assert current is not None
+        if current is None:
+            return None
         current = _apply_ots_op(current, op, max_running_bytes)
         if current is None:
             return None
