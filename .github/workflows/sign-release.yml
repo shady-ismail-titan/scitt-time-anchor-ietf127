@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: 2026 Shady Ismail
+#
+# SPDX-License-Identifier: Apache-2.0
+
+name: Sign Release Artifacts (Sigstore Cosign + SLSA Level 3)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to sign (e.g. v3.0.0)"
+        required: true
+        default: "v3.0.0"
+
+permissions:
+  contents: read
+
+jobs:
+  sign-release:
+    name: Keyless Cosign Release Signing
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    outputs:
+      tag: ${{ steps.prep.outputs.tag }}
+      hashes: ${{ steps.prep.outputs.hashes }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Sigstore Cosign
+        uses: sigstore/cosign-installer@d7d6bc7722e3daa8354c50bcb52f4837da5e9b6a # v3.8.1
+
+      - name: Build deterministic release tarball and sign with Cosign
+        id: prep
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          ARCHIVE="${RELEASE_TAG}-source.tar.gz"
+          git archive --format=tar.gz --prefix="release-${RELEASE_TAG}/" -o "${ARCHIVE}" "${RELEASE_TAG}"
+          sha256sum "${ARCHIVE}" > SHA256SUMS.signed.txt
+          cosign sign-blob --yes \
+            --output-signature "${ARCHIVE}.sig" \
+            --output-certificate "${ARCHIVE}.pem" \
+            --bundle "${ARCHIVE}.sigstore.json" \
+            "${ARCHIVE}"
+          cosign sign-blob --yes \
+            --output-signature "SHA256SUMS.signed.txt.sig" \
+            --output-certificate "SHA256SUMS.signed.txt.pem" \
+            --bundle "SHA256SUMS.signed.txt.sigstore.json" \
+            SHA256SUMS.signed.txt
+          gh release upload "${RELEASE_TAG}" \
+            "${ARCHIVE}" "${ARCHIVE}.sig" "${ARCHIVE}.pem" "${ARCHIVE}.sigstore.json" \
+            SHA256SUMS.signed.txt SHA256SUMS.signed.txt.sig SHA256SUMS.signed.txt.pem SHA256SUMS.signed.txt.sigstore.json \
+            --clobber
+          HASHES=$(sha256sum "${ARCHIVE}" | base64 -w0)
+          echo "tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "hashes=${HASHES}" >> "$GITHUB_OUTPUT"
+
+  provenance:
+    needs: [sign-release]
+    permissions:
+      actions: read
+      id-token: write
+      contents: write
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
+    with:
+      base64-subjects: ${{ needs.sign-release.outputs.hashes }}
+      upload-assets: true
+      upload-tag-name: ${{ needs.sign-release.outputs.tag }}
+      provenance-name: ${{ needs.sign-release.outputs.tag }}-source.tar.gz.intoto.jsonl

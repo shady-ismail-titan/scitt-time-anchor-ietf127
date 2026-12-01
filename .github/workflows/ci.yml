@@ -113,7 +113,8 @@ jobs:
       - name: Verify PEP 621 wheel packaging, PEP 561 py.typed, and -OO CLI smoke test
         run: |
           python3 -m venv /tmp/ci_pkg_venv
-          /tmp/ci_pkg_venv/bin/pip install .
+          /tmp/ci_pkg_venv/bin/pip install --no-cache-dir --require-hashes --no-deps -r .github/requirements-build.txt
+          /tmp/ci_pkg_venv/bin/pip install --no-deps --no-build-isolation .
           /tmp/ci_pkg_venv/bin/scitt-time-anchor --help
           /tmp/ci_pkg_venv/bin/scitt-time-anchor --version
           /tmp/ci_pkg_venv/bin/python -OO -c "import scitt_time_anchor, pathlib; p = pathlib.Path(scitt_time_anchor.__file__).parent / 'py.typed'; assert p.is_file(), 'Missing py.typed'; assert len(scitt_time_anchor.__all__) >= 44"
@@ -139,7 +140,7 @@ jobs:
 
       - name: Install Z3 solver and verify formal invariants
         run: |
-          python3 -m pip install --no-cache-dir z3-solver
+          python3 -m pip install --no-cache-dir --require-hashes --no-deps -r .github/requirements-z3.txt
           python3 verification_suite/prove_z3_invariants.py
 
   rust-wasm-and-differential:
@@ -214,8 +215,8 @@ jobs:
         run: |
           export SOURCE_DATE_EPOCH=1795737600
           mkdir -p /tmp/ci_forensics
-          python3 -m pip install --no-cache-dir "build==1.2.2.post1" "twine==6.1.0"
-          python3 -m build --outdir /tmp/ci_forensics .
+          python3 -m pip install --no-cache-dir --require-hashes --no-deps -r .github/requirements-build.txt
+          python3 -m build --no-isolation --outdir /tmp/ci_forensics .
           python3 -m twine check --strict /tmp/ci_forensics/*
           python3 - <<'PY'
           import tarfile, zipfile

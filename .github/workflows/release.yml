@@ -53,8 +53,8 @@ jobs:
         run: |
           export SOURCE_DATE_EPOCH=1795737600
           mkdir -p release-assets
-          python3 -m pip install --no-cache-dir "build==1.2.2.post1" "twine==6.1.0"
-          python3 -m build --outdir release-assets
+          python3 -m pip install --no-cache-dir --require-hashes --no-deps -r .github/requirements-build.txt
+          python3 -m build --no-isolation --outdir release-assets
           python3 -m twine check --strict release-assets/*.whl release-assets/*.tar.gz
 
       - name: Build native Rust CLI release binary
