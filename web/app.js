@@ -1212,7 +1212,7 @@
           setTimeout(function () {
             copyBtn.textContent = "Copy unified diff";
           }, 1500);
-        });
+        }).catch(function () {});
       }
     });
   }
@@ -1465,8 +1465,8 @@
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", boot);
+    document.addEventListener("DOMContentLoaded", function () { Promise.resolve(boot()).catch(function () {}); });
   } else {
-    boot();
+    Promise.resolve(boot()).catch(function () {});
   }
 })();

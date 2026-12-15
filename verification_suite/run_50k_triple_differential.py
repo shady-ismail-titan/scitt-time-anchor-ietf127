@@ -18,7 +18,23 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import random
+
+
+class _Sha256Prng:
+    def __init__(self, seed: int) -> None:
+        self._state = str(seed).encode("utf-8")
+        self._ctr = 0
+
+    def _next_u64(self) -> int:
+        self._ctr += 1
+        d = hashlib.sha256(self._state + self._ctr.to_bytes(8, "little")).digest()
+        return int.from_bytes(d[:8], "little")
+
+    def randint(self, a: int, b: int) -> int:
+        return a + (self._next_u64() % (b - a + 1))
+
+    def choice(self, seq):
+        return seq[self._next_u64() % len(seq)]
 import struct
 import subprocess
 import sys
@@ -139,7 +155,7 @@ def make_btc_branch(ops: Tuple[OtsOp, ...], height: int) -> OtsBranch:
 
 
 def generate_50000_cases(seed: int = 20261115) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
-    rng = random.Random(seed)
+    rng = _Sha256Prng(seed)
     spec = json.loads((ROOT / "spec_vectors" / "appendix_d_vectors.json").read_text())
     wild = json.loads((ROOT / "spec_vectors" / "wild_mainnet_headers.json").read_text())
 

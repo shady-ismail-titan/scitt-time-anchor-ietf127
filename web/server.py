@@ -16,7 +16,7 @@ import http.server
 import socketserver
 from pathlib import Path
 from typing import Dict, Optional, Tuple
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 WEB_ROOT = Path(__file__).resolve().parent
 
@@ -233,7 +233,7 @@ def main() -> None:
     with ReusableTCPServer((args.host, args.port), HardenedStaticHandler) as httpd:
         httpd.mount_prefix = prefix  # type: ignore[attr-defined]
         httpd.quiet = args.quiet  # type: ignore[attr-defined]
-        url = f"http://{args.host}:{args.port}{prefix}/"
+        url = urlunsplit(("http", f"{args.host}:{args.port}", f"{prefix}/", "", ""))
         print(f"Serving SCITT Time-Anchor Offline Lab from {WEB_ROOT} at {url}")
         try:
             httpd.serve_forever()
